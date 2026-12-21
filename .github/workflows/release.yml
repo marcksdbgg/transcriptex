@@ -59,6 +59,8 @@ jobs:
         shell: bash
         run: |
           choco install ninja --no-progress -y
+          # En bash, el `link` de Git (coreutils) taparía al enlazador de MSVC.
+          mv "/usr/bin/link" "/usr/bin/link.git-bak" 2>/dev/null || true
           echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
           echo "NVCC_APPEND_FLAGS=-allow-unsupported-compiler" >> "$GITHUB_ENV"
 
