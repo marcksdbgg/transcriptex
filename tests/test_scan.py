@@ -587,6 +587,7 @@ class CliRegistrationTests(unittest.TestCase):
                     "asr": ["./output/My Channel"],
                     "scan": ["./output/My Channel"],
                     "transcribe": ["video.mp4"],
+                    "tiktok": ["https://www.tiktok.com/@a/video/1"],
                 }[cmd]
                 args = parser.parse_args([cmd, *positional, "--quiet", "--json"])
                 self.assertTrue(args.quiet, f"{cmd} missing --quiet")

@@ -32,7 +32,8 @@ PRICE_RE = re.compile(
     re.I,
 )
 PHONE_RE = re.compile(r"(?:\+?51[\s-]?)?9\d{2}[\s-]?\d{3}[\s-]?\d{3}\b")
-CODE_RE = re.compile(r"\b(?:c[oó]d(?:igo)?|cod|ref|item|art|mod(?:elo)?|sku)\.?\s?[:#-]?\s?[A-Z0-9-]{2,}\b", re.I)
+# Un código debe llevar al menos un dígito (evita "REFERENCIAL", "MODELOS", etc.).
+CODE_RE = re.compile(r"\b(?:c[oó]d(?:igo)?|cod|ref|item|art|mod(?:elo)?|sku)\b\.?\s?[:#-]?\s?(?=[A-Z-]*\d)[A-Z0-9-]{2,}\b", re.I)
 RUC_RE = re.compile(r"\bRUC\s?:?\s?(\d{11})\b", re.I)
 
 

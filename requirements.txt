@@ -4,6 +4,8 @@ yt-dlp-ejs>=0.8.0
 
 # ASR uses CTranslate2; PyTorch is not required.
 faster-whisper>=1.2.1
+# faster-whisper 1.2.x passes metadata_errors to av.open(), removed in PyAV 16.
+av>=11,<16
 numpy>=1.24.0
 
 # Windows WASAPI capture only (Linux uses system parec/pactl).

@@ -102,7 +102,18 @@ class ASREngine:
                         vad_parameters={"min_silence_duration_ms": 500}, **kwargs)
                 return list(segments), info, size
             except RuntimeError as exc:
-                if self.device != "cuda" or size <= 1 or "out of memory" not in str(exc).lower():
+                message = str(exc).lower()
+                if self.device == "cuda" and any(x in message for x in ("cublas", "cudnn", "libcu", "cuda driver")):
+                    # The model loaded but the CUDA runtime is unusable during inference.
+                    print(f"  [WARN] CUDA runtime failed during inference: {exc}. Falling back to CPU (int8).",
+                          file=sys.stderr)
+                    from faster_whisper import WhisperModel
+                    self.device, self.compute_type = "cpu", "int8"
+                    self.model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
+                    self.batched = None
+                    size = 1
+                    continue
+                if self.device != "cuda" or size <= 1 or "out of memory" not in message:
                     raise
                 size = max(1, size // 2)
                 print(f"  [WARN] GPU memory exhausted; retrying with batch size {size}.", file=sys.stderr)

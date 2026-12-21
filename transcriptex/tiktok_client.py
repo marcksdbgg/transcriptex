@@ -175,31 +175,42 @@ class TikTokClient:
         """Todos los comentarios de primer nivel y sus respuestas (crudos, normalizados)."""
         comments: list[dict[str, Any]] = []
         seen: set[str] = set()
-        cursor = 0
-        total_reported = None
-        pages = 0
-        while True:
-            data = self.get_json(
-                "https://www.tiktok.com/api/comment/list/?aid=1988&count=50"
-                f"&aweme_id={item_id}&cursor={cursor}"
-            )
-            pages += 1
-            if total_reported is None:
-                total_reported = _int(data.get("total"))
-            for raw in data.get("comments") or []:
-                cid = str(raw.get("cid") or "")
-                if cid and cid not in seen:
-                    seen.add(cid)
-                    comments.append(normalize_comment(raw))
-            if progress:
-                progress(f"comentarios: {len(comments)}/{total_reported or '?'}")
-            if not data.get("has_more") or (max_comments and len(comments) >= max_comments):
+        total_reported: int | None = None
+        passes = 0
+        # La API pagina por ranking y a veces devuelve páginas cortas o repetidas;
+        # se repite la paginación (con otro tamaño de página) y se unen los resultados
+        # mientras sigan apareciendo comentarios nuevos.
+        for count in (50, 20, 30):
+            passes += 1
+            before = len(comments)
+            cursor = 0
+            pages = 0
+            while True:
+                data = self.get_json(
+                    f"https://www.tiktok.com/api/comment/list/?aid=1988&count={count}"
+                    f"&aweme_id={item_id}&cursor={cursor}"
+                )
+                pages += 1
+                if total_reported is None:
+                    total_reported = _int(data.get("total"))
+                for raw in data.get("comments") or []:
+                    cid = str(raw.get("cid") or "")
+                    if cid and cid not in seen:
+                        seen.add(cid)
+                        comments.append(normalize_comment(raw))
+                if progress:
+                    progress(f"comentarios: {len(comments)} de primer nivel (TikTok reporta {total_reported or '?'} en total)")
+                if not data.get("has_more") or (max_comments and len(comments) >= max_comments):
+                    break
+                next_cursor = _int(data.get("cursor"))
+                if next_cursor is None or next_cursor == cursor or pages > 400:
+                    break
+                cursor = next_cursor
+                time.sleep(self.delay)
+            covered = len(comments) + sum(c.get("reply_total") or 0 for c in comments)
+            if (max_comments and len(comments) >= max_comments) or not total_reported \
+                    or covered >= total_reported or (passes > 1 and len(comments) == before):
                 break
-            next_cursor = _int(data.get("cursor"))
-            if next_cursor is None or next_cursor == cursor or pages > 400:
-                break
-            cursor = next_cursor
-            time.sleep(self.delay)
         if max_comments:
             comments = comments[:max_comments]
 
@@ -219,6 +230,7 @@ class TikTokClient:
             "item_id": item_id,
             "total_reported": total_reported,
             "comments": comments,
+            "passes": passes,
             "reply_errors": reply_errors,
         }
 

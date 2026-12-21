@@ -83,6 +83,23 @@ def prepend_nvidia_cuda_paths() -> None:
             except (OSError, AttributeError):
                 pass
 
+    else:
+        # Linux/macOS: dlopen() ignores LD_LIBRARY_PATH changes made after start-up,
+        # so preload the pip-provided CUDA libraries globally before CTranslate2 needs them.
+        order = ("libnvrtc", "libcublasLt", "libcublas", "libcudnn")
+        libraries = sorted(
+            (f for lib_dir in paths for f in lib_dir.glob("lib*.so*") if f.name.split(".so")[0] in order
+             or f.name.startswith("libcudnn")),
+            key=lambda f: next((i for i, prefix in enumerate(order) if f.name.startswith(prefix)), 9),
+        )
+        for library in libraries:
+            if ".alt." in library.name or "builtins" in library.name:
+                continue
+            try:
+                ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
+            except OSError:
+                pass
+
     _CUDA_DLL_DIRS_PREPENDED = True
 
 
@@ -264,6 +281,7 @@ def ensure_faster_whisper() -> None:
     """Shorthand: make sure faster-whisper is available."""
     ensure_nvidia_cuda_runtime()
     ensure("faster_whisper:faster-whisper")
+    _ensure_compatible_pyav()
 
 
 def ensure_yt_dlp() -> None:
@@ -289,3 +307,17 @@ def ensure_keyframe_deps() -> None:
     ensure("numpy", "PIL:Pillow", "rapidocr_onnxruntime:rapidocr-onnxruntime")
     ensure("cv2:opencv-python")
 
+
+
+def _ensure_compatible_pyav() -> None:
+    """faster-whisper 1.2.x calls av.open(metadata_errors=...), removed in PyAV 16."""
+    try:
+        import av
+        major = int(str(av.__version__).split(".")[0])
+    except Exception:
+        return
+    if major >= 16:
+        print(f"[dep-mgr] PyAV {av.__version__} is incompatible with faster-whisper; installing av<16 ...",
+              file=sys.stderr)
+        _pip_install(["av>=11,<16"])
+        print("[dep-mgr] PyAV replaced; restart the command if decoding still fails.", file=sys.stderr)

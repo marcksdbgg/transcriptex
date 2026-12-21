@@ -703,12 +703,12 @@ def build_parser() -> argparse.ArgumentParser:
             "cronológico, analisis.json y RESUMEN.md. Un link de perfil analiza sus videos más vistos."
         ),
         epilog=(
-            "Ejemplos:\n"
+            "Examples:\n"
             "  transcriptex tiktok https://www.tiktok.com/@cuenta/video/123 -o ./tiktok\n"
             "  transcriptex tiktok URL1 URL2 --json\n"
             "  transcriptex tiktok https://www.tiktok.com/@cuenta --top 5 --scan 40\n"
             "  transcriptex https://www.tiktok.com/@cuenta/video/123   (atajo)\n\n"
-            "Códigos de salida: 0 todo OK · 1 error fatal · 2 algún link falló."
+            "Exit codes:\n  0  todo OK\n  1  error fatal\n  2  algún link falló"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
