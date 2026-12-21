@@ -26,3 +26,6 @@ output_test/
 cookies.txt
 *_cookies.txt
 *.cookies.txt
+
+# Rust
+/target/
