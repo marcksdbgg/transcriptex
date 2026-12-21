@@ -44,10 +44,25 @@ jobs:
 
       - name: Linux deps
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev cmake
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev cmake libvulkan-dev
       - name: Windows deps
         if: runner.os == 'Windows'
         run: choco install cmake --no-progress -y
+
+      # Las variantes GPU de Windows compilan con Ninja dentro del entorno MSVC: el generador de
+      # Visual Studio 2026 no tiene integración CUDA 12 y el subproyecto de shaders Vulkan no hereda el compilador.
+      - name: MSVC environment (Windows GPU)
+        if: runner.os == 'Windows' && matrix.variant != 'cpu'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Use Ninja (Windows GPU)
+        if: runner.os == 'Windows' && matrix.variant != 'cpu'
+        shell: bash
+        run: |
+          choco install ninja --no-progress -y
+          # En bash, el `link` de Git (coreutils) taparía al enlazador de MSVC.
+          mv "/usr/bin/link" "/usr/bin/link.git-bak" 2>/dev/null || true
+          echo "CMAKE_GENERATOR=Ninja" >> "$GITHUB_ENV"
+          echo "NVCC_APPEND_FLAGS=-allow-unsupported-compiler" >> "$GITHUB_ENV"
 
       - name: Vulkan SDK
         if: matrix.variant == 'vulkan'
@@ -71,6 +86,14 @@ jobs:
           # Arquitecturas CUDA (CMake lee CUDAARCHS): Turing (RTX 20) en adelante.
           CUDAARCHS: "75;80;86;89;90"
         run: |
+          # Binarios portables: nunca -march=native (el runner puede tener AVX-512 y el usuario no).
+          export GGML_NATIVE=OFF
+          case "${{ matrix.target }}" in
+            x86_64-*)
+              # Base x86-64-v3: Intel Haswell (2013+) y AMD Zen en adelante.
+              export GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON GGML_BMI2=ON
+              export GGML_AVX512=OFF GGML_AVX512_VBMI=OFF GGML_AVX512_VNNI=OFF GGML_AVX512_BF16=OFF GGML_AVX_VNNI=OFF GGML_AMX_TILE=OFF ;;
+          esac
           if [ -n "${{ matrix.features }}" ]; then
             cargo build --release --locked --target ${{ matrix.target }} --features ${{ matrix.features }}
           else
@@ -87,7 +110,6 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
           NAME="transcriptex-${{ matrix.target }}-${{ matrix.variant }}"
           mkdir -p "dist/$NAME"
           BIN=target/${{ matrix.target }}/release/transcriptex
@@ -109,7 +131,8 @@ jobs:
 
   publish:
     needs: build
-    if: ${{ !cancelled() }}
+    # Solo con tags: un lanzamiento manual (workflow_dispatch) compila sin publicar.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4

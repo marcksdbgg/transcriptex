@@ -52,10 +52,14 @@ El instalador elige la variante según tu equipo, verifica el SHA-256 y comprueb
 
 | Variante | Para quién | Requisitos | Velocidad (60 s de video) |
 |---|---|---|---|
-| `cuda` | NVIDIA | Driver + runtime CUDA 12 (cuBLAS) | ~3 s |
-| `vulkan` | Cualquier GPU (NVIDIA, AMD, Intel) | Solo el driver de la GPU | ~9 s |
+| `cuda` | NVIDIA (Linux) | Driver + runtime CUDA 12 (cuBLAS) | ~3 s |
+| `vulkan` | Cualquier GPU (NVIDIA, AMD, Intel) en Linux | Solo el driver de la GPU | ~10 s |
 | `metal` | Mac (Apple Silicon o Intel) | Nada | rápido |
 | `cpu` | Cualquier equipo | Nada | ~45 s (usa el modelo cuantizado) |
+
+En Windows, por ahora, se publica la variante `cpu`; las variantes GPU de Windows están pendientes. Para usar la GPU en Windows hoy, compila desde el código con `--features vulkan` o `--features cuda` (ver [Compilar desde el código](#compilar-desde-el-código)).
+
+Los binarios se compilan con una base portable (AVX2 en x86_64, desde Intel Haswell 2013 y AMD Zen; NEON en ARM).
 
 Para elegir la variante a mano: `TRANSCRIPTEX_VARIANT=vulkan` (o `$env:TRANSCRIPTEX_VARIANT='vulkan'` en Windows). Para una versión concreta: `TRANSCRIPTEX_VERSION=v1.0.0`.
 

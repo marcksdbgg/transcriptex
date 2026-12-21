@@ -1,5 +1,12 @@
 # Cambios
 
+## 1.0.1 — 2026-12-21
+
+- **Corrección importante:** los binarios de 1.0.0 se compilaron con `-march=native` en los runners de GitHub, y en CPUs sin AVX-512 (por ejemplo AMD Ryzen 5000) terminaban con «instrucción ilegal» al transcribir.
+  Ahora se compilan con una base portable: AVX2/FMA en x86_64 (Intel Haswell 2013+ y AMD Zen) y NEON en ARM.
+- Publicación: se agrega la variante Vulkan para Linux.
+  Las variantes GPU de Windows (CUDA y Vulkan) siguen pendientes por incompatibilidades del toolchain de Visual Studio 2026; en Windows se instala la variante CPU.
+
 ## 1.0.0 — 2026-12-21
 
 Reescritura completa en Rust: un solo binario autónomo para Linux, Windows y macOS.
