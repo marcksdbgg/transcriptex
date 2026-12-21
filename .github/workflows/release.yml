@@ -84,6 +84,14 @@ jobs:
           # Arquitecturas CUDA (CMake lee CUDAARCHS): Turing (RTX 20) en adelante.
           CUDAARCHS: "75;80;86;89;90"
         run: |
+          # Binarios portables: nunca -march=native (el runner puede tener AVX-512 y el usuario no).
+          export GGML_NATIVE=OFF
+          case "${{ matrix.target }}" in
+            x86_64-*)
+              # Base x86-64-v3: Intel Haswell (2013+) y AMD Zen en adelante.
+              export GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON GGML_BMI2=ON
+              export GGML_AVX512=OFF GGML_AVX512_VBMI=OFF GGML_AVX512_VNNI=OFF GGML_AVX512_BF16=OFF GGML_AVX_VNNI=OFF GGML_AMX_TILE=OFF ;;
+          esac
           if [ -n "${{ matrix.features }}" ]; then
             cargo build --release --locked --target ${{ matrix.target }} --features ${{ matrix.features }}
           else
