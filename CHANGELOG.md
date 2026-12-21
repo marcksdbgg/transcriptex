@@ -4,8 +4,8 @@
 
 - **Corrección importante:** los binarios de 1.0.0 se compilaron con `-march=native` en los runners de GitHub, y en CPUs sin AVX-512 (por ejemplo AMD Ryzen 5000) terminaban con «instrucción ilegal» al transcribir.
   Ahora se compilan con una base portable: AVX2/FMA en x86_64 (Intel Haswell 2013+ y AMD Zen) y NEON en ARM.
-- Publicación: se agregan las variantes Vulkan (Linux y Windows) y CUDA para Windows, que no se compilaron en 1.0.0.
-  Las variantes GPU de Windows se compilan con Ninja dentro del entorno MSVC.
+- Publicación: se agrega la variante Vulkan para Linux.
+  Las variantes GPU de Windows (CUDA y Vulkan) siguen pendientes por incompatibilidades del toolchain de Visual Studio 2026; en Windows se instala la variante CPU.
 
 ## 1.0.0 — 2026-12-21
 
