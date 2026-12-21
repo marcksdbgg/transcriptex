@@ -18,19 +18,21 @@ jobs:
   build:
     name: ${{ matrix.target }} (${{ matrix.variant }})
     runs-on: ${{ matrix.os }}
+    # Las variantes opcionales no bloquean la publicación si fallan.
+    continue-on-error: ${{ matrix.optional }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  variant: cpu,    features: "" }
-          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  variant: vulkan, features: "vulkan" }
-          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  variant: cuda,   features: "cuda" }
-          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, variant: cpu,    features: "" }
-          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    variant: cpu,    features: "" }
-          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    variant: vulkan, features: "vulkan" }
-          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    variant: cuda,   features: "cuda" }
-          - { os: macos-14,         target: aarch64-apple-darwin,      variant: metal,  features: "" }
-          - { os: macos-13,         target: x86_64-apple-darwin,       variant: metal,  features: "" }
+          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  variant: cpu,    features: "",       optional: false }
+          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  variant: vulkan, features: "vulkan", optional: false }
+          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  variant: cuda,   features: "cuda",   optional: true }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, variant: cpu,    features: "",       optional: true }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    variant: cpu,    features: "",       optional: false }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    variant: vulkan, features: "vulkan", optional: true }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    variant: cuda,   features: "cuda",   optional: true }
+          - { os: macos-15,         target: aarch64-apple-darwin,      variant: metal,  features: "",       optional: false }
+          - { os: macos-15-intel,   target: x86_64-apple-darwin,       variant: metal,  features: "",       optional: true }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.93.0
@@ -66,8 +68,8 @@ jobs:
       - name: Build
         shell: bash
         env:
-          # Arquitecturas CUDA: Turing (RTX 20) en adelante + PTX para futuras.
-          CMAKE_CUDA_ARCHITECTURES: "75;80;86;89;90"
+          # Arquitecturas CUDA (CMake lee CUDAARCHS): Turing (RTX 20) en adelante.
+          CUDAARCHS: "75;80;86;89;90"
         run: |
           if [ -n "${{ matrix.features }}" ]; then
             cargo build --release --locked --target ${{ matrix.target }} --features ${{ matrix.features }}
@@ -107,6 +109,7 @@ jobs:
 
   publish:
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4

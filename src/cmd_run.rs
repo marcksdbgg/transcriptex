@@ -589,7 +589,8 @@ mod tests {
         let dir = tmp.path().join("Test Channel");
         assert!(dir.join("List 1 [PL1]/B shared [sharedXYZ_9].txt").exists());
         assert!(dir.join("List 2 [PL2]/B shared [sharedXYZ_9].txt").exists());
-        let text = std::fs::read_to_string(dir.join("Sin_Playlist/A one [aaaaaaaaaaa].txt")).unwrap();
+        // En Windows se escribe con CRLF (como Python); se normaliza para comparar.
+        let text = std::fs::read_to_string(dir.join("Sin_Playlist/A one [aaaaaaaaaaa].txt")).unwrap().replace("\r\n", "\n");
         assert!(text.starts_with("Title: A one\nVideo ID: aaaaaaaaaaa\nVideo URL: https://www.youtube.com/watch?v=aaaaaaaaaaa\nChannel: Chan\nSubtitle language: es\nSubtitle source: manual\nGenerated at: "));
         assert!(text.ends_with("+00:00\n\n-----\n\nHola\n"));
         let rows = index::read_rows(&dir.join("_meta/video_index.csv")).unwrap();

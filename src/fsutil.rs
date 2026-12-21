@@ -319,6 +319,6 @@ mod tests {
         let map = discover_transcripts(root);
         assert_eq!(map.len(), 2);
         assert_eq!(map["abc123XYZ_9"], root.join("PL/T [abc123XYZ_9].txt"));
-        assert_eq!(relative_path(&root.join("PL/a.txt"), root), Path::new("PL").join("a.txt").display().to_string());
+        assert_eq!(relative_path(&root.join("PL").join("a.txt"), root), Path::new("PL").join("a.txt").display().to_string());
     }
 }
