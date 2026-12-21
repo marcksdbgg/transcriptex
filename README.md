@@ -8,7 +8,7 @@ Herramienta de línea de comandos para transcribir y analizar contenido de video
 - **Captura en vivo** del audio del sistema o del micrófono (reuniones, clases, transmisiones).
 - **Auditoría, búsqueda y conciliación** de colecciones de transcripciones.
 
-**Versión:** 1.0.0 (reescrita en Rust) · **Plataformas:** Linux, Windows, macOS · **Sin clave de API ni inicio de sesión.**
+**Versión:** 1.0.1 (reescrita en Rust) · **Plataformas:** Linux, Windows, macOS · **Sin clave de API ni inicio de sesión.**
 
 > La versión 1.x es un **binario autónomo**: no necesita Python, pip, PyTorch ni faster-whisper. Las herramientas externas que usa (yt-dlp, ffmpeg y, si falta, Deno) y los modelos se descargan solos la primera vez, en una carpeta propia y con su versión registrada. Eso elimina los fallos por versiones de paquetes que tenía la versión Python 0.1 (ver [Versión Python anterior](#versión-python-anterior)).
 
@@ -30,7 +30,11 @@ Herramienta de línea de comandos para transcribir y analizar contenido de video
 12. [Arquitectura](#arquitectura)
 13. [Versión Python anterior](#versión-python-anterior)
 
-Referencia completa de todas las opciones: [docs/cli.md](docs/cli.md).
+Más documentación:
+- [docs/cli.md](docs/cli.md): referencia completa de todas las opciones.
+- [docs/troubleshooting.md](docs/troubleshooting.md): problemas frecuentes.
+- [docs/RELEASING.md](docs/RELEASING.md): cómo publicar una versión.
+- [CHANGELOG.md](CHANGELOG.md): cambios por versión.
 
 ---
 
