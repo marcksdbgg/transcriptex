@@ -1,0 +1,124 @@
+# Publica binarios autónomos para Linux, Windows y macOS al empujar un tag vX.Y.Z.
+# Variantes:
+#   cpu     — funciona en cualquier máquina (whisper.cpp optimizado con AVX/NEON).
+#   vulkan  — GPU de cualquier marca (NVIDIA/AMD/Intel); solo requiere el driver.
+#   cuda    — máxima velocidad en NVIDIA; requiere el runtime CUDA 12 instalado.
+#   macOS   — Metal (GPU de Apple) incluido siempre.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.target }} (${{ matrix.variant }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  variant: cpu,    features: "" }
+          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  variant: vulkan, features: "vulkan" }
+          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  variant: cuda,   features: "cuda" }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, variant: cpu,    features: "" }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    variant: cpu,    features: "" }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    variant: vulkan, features: "vulkan" }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    variant: cuda,   features: "cuda" }
+          - { os: macos-14,         target: aarch64-apple-darwin,      variant: metal,  features: "" }
+          - { os: macos-13,         target: x86_64-apple-darwin,       variant: metal,  features: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.93.0
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}-${{ matrix.variant }}
+
+      - name: Linux deps
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev cmake
+      - name: Windows deps
+        if: runner.os == 'Windows'
+        run: choco install cmake --no-progress -y
+
+      - name: Vulkan SDK
+        if: matrix.variant == 'vulkan'
+        uses: humbletim/install-vulkan-sdk@v1.2
+        with:
+          version: 1.4.309.0
+          cache: true
+
+      - name: CUDA toolkit
+        if: matrix.variant == 'cuda'
+        uses: Jimver/cuda-toolkit@v0.2.24
+        with:
+          cuda: "12.8.1"
+          method: network
+          sub-packages: ${{ runner.os == 'Windows' && '["nvcc", "cudart", "cublas", "cublas_dev", "visual_studio_integration"]' || '["nvcc", "cudart", "cudart-dev"]' }}
+          non-cuda-sub-packages: ${{ runner.os == 'Linux' && '["libcublas", "libcublas-dev"]' || '[]' }}
+
+      - name: Build
+        shell: bash
+        env:
+          # Arquitecturas CUDA: Turing (RTX 20) en adelante + PTX para futuras.
+          CMAKE_CUDA_ARCHITECTURES: "75;80;86;89;90"
+        run: |
+          if [ -n "${{ matrix.features }}" ]; then
+            cargo build --release --locked --target ${{ matrix.target }} --features ${{ matrix.features }}
+          else
+            cargo build --release --locked --target ${{ matrix.target }}
+          fi
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          BIN=target/${{ matrix.target }}/release/transcriptex
+          [ -f "$BIN.exe" ] && BIN="$BIN.exe"
+          if [ "${{ matrix.variant }}" != "cuda" ]; then "$BIN" --version && "$BIN" doctor --json > /dev/null; fi
+
+      - name: Package
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          NAME="transcriptex-${{ matrix.target }}-${{ matrix.variant }}"
+          mkdir -p "dist/$NAME"
+          BIN=target/${{ matrix.target }}/release/transcriptex
+          if [ -f "$BIN.exe" ]; then cp "$BIN.exe" "dist/$NAME/"; else cp "$BIN" "dist/$NAME/"; fi
+          cp README.md CHANGELOG.md assets/fonts/DejaVu-LICENSE.txt "dist/$NAME/"
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a -tzip "$NAME.zip" "$NAME" > /dev/null
+          else
+            tar -czf "$NAME.tar.gz" "$NAME"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transcriptex-${{ matrix.target }}-${{ matrix.variant }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Add installers
+        run: cp packaging/install.sh packaging/install.ps1 dist/
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

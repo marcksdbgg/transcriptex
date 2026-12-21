@@ -1,63 +1,64 @@
 ---
 name: transcriptex
-description: "Transcribe local audio/video, YouTube links or channels, and Linux meeting audio with the installed Transcriptex CLI. Prefer it for speech-to-text tasks on this machine; use FFmpeg for media preparation and editing."
+description: Transcribir audio/video local, links de YouTube o TikTok, exportar canales de YouTube, buscar en transcripciones, capturar reuniones en vivo y analizar TikTok (metadatos, transcripción, cuadros con OCR, comentarios en árbol) con la herramienta local transcriptex. Úsala para cualquier tarea de voz a texto o análisis de TikTok en esta máquina.
 ---
 
-# Transcriptex
+# transcriptex
 
-Use the installed `transcriptex` CLI for speech transcription. Resolve it with
-`command -v transcriptex`. When working from the source checkout, its CLI is
-`.venv/bin/transcriptex` on Linux or `.venv/Scripts/transcriptex.exe` on Windows.
-Check the existing installation and whether its drive is mounted before
-proposing installation.
+Binario autónomo en Rust (`command -v transcriptex`; `transcriptex --version` debe dar 1.x).
+Descarga solo sus modelos y herramientas (yt-dlp, ffmpeg) y registra sus versiones en `transcriptex doctor`.
+No usa Python ni APIs en la nube, y no inicia sesión en nada.
 
-For files or individual video URLs:
+## TikTok (cualquier link de tiktok.com / vm.tiktok.com)
 
-```bash
-transcriptex transcribe "INPUT" --language es --format json --json -o "OUTPUT_DIR"
-```
-
-Choose the language from the request/media; omit `--language` when unknown.
-`--json` returns a report, while `--format json` writes timed transcript segments.
-Read `report.output_file`, then the actual transcript. Inspect exit status and
-`success`; do not treat a report as the transcript itself. Diagnostics use stderr.
-Create outputs in the task's output directory instead of modifying source media.
-
-- URLs default to `--source auto`: subtitles first, local ASR if unavailable.
-  The report names `source` (`manual`, `auto`, or `asr`) and the language. Existing
-  captions can contain errors; use `--source asr` when the task needs independent
-  recognition. `--source subtitles` fails rather than downloading audio.
-- Defaults tuned on this computer: large-v3-turbo, CUDA float16 when available,
-  batch 8 on GPU / sequential on CPU, VAD, beam 1. `--beam-size 5` explores more
-  candidates; it does not guarantee better accuracy. `--batch-size 1` disables
-  batching, and `--no-vad` also restores sequential recognition.
-- Pass several input paths in one invocation to reuse the model. Multiple inputs
-  return `report.results`; exit 2 means some failed. Read every item's status.
-- For channels, use `run URL --json -o OUTPUT_DIR`; existing captions avoid ASR.
-  Use `asr CHANNEL_DIR --json` for indexed videos lacking captions. Respect the
-  user's requested scope instead of launching a channel-wide download for one link.
-  `scan` automation should use `--no-interactive`. `audit` and `search` accept JSON.
-
-For an authorized Linux meeting capture, first inspect available sources with
-`transcriptex realtime --list-devices` and playback streams with
-`pactl list short sink-inputs`. Then use the selected source and current stream:
+Ejecuta (todos los links en una llamada):
 
 ```bash
-transcriptex realtime --language es --source "MONITOR_SOURCE" \
-  --monitor-stream STREAM_INDEX --output "OUTPUT_DIR/meeting.txt"
+transcriptex tiktok "LINK" [más links o un perfil] -o OUTPUT_DIR --json
 ```
 
-Add `--microphone SOURCE` only when local microphone capture is requested.
-`[Parcial]` console text is provisional; the live TXT contains confirmed segments.
-Stop the exact process with SIGINT and wait for finalization: `meeting.final.txt`
-uses the complete recording and generally gives better context. Temporary WAVs
-are deleted afterward; `--record-audio` explicitly retains them. `--no-finalize`
-skips the final pass; `--no-preview` reduces GPU work. Source labels identify audio
-sources, not individual speakers. A recreated isolated stream fails explicitly;
-select its new index instead of broadening capture to all system audio.
+Por video se crea `OUTPUT_DIR/@cuenta/AAAA-MM-DD_id/` con:
+- `RESUMEN.md` y `analisis.json`;
+- `metadata.json`;
+- `transcripcion.txt|srt|json`;
+- `frames/` (cuadros + `contact_sheet.jpg`) y `frames.json` (OCR);
+- `comentarios.json|md` (árbol cronológico con resumen de intención y preguntas sin respuesta del creador).
 
-Use FFmpeg for conversion, extraction, cutting or editing; keep it available.
-This local workflow does not require a cloud transcription API or a new login.
-For restricted YouTube content, inspect the existing cookie/CLI/browser state;
-do not invoke `transcriptex cookies` setup automatically, since it can close the
-browser. Existing cookie files can be passed explicitly with `--cookies PATH`.
+Lee `RESUMEN.md` y mira `contact_sheet.jpg`. Perfil: `--top N --scan M`.
+Responde por video: números, autor (seguidores, bio, WhatsApp/RUC), qué muestra (precios en pantalla con su
+segundo), qué dice, comentarios (categorías y preguntas sin respuesta del creador) y hallazgos accionables.
+No inventes datos: el enlace de la bio y los comentarios ocultos no son obtenibles sin navegador.
+
+## Transcribir
+
+```bash
+transcriptex transcribe "INPUT" [más inputs] --language es --format json --json -o OUTPUT_DIR
+```
+
+- `--json` imprime un reporte; el texto queda en `report.output_file` (o en `report.results[].output_file` si hay varios inputs).
+- Las URLs usan primero los subtítulos existentes (`--source auto`). `--source asr` fuerza el reconocimiento local; `--source subtitles` nunca descarga audio.
+- Revisa el código de salida y `success`. Con varios inputs, exit 2 significa que al menos uno falló.
+
+## YouTube
+
+- `run URL --json -o DIR`: subtítulos de todo un canal.
+- `asr DIR --json`: ASR para los videos sin subtítulos.
+- `scan DIR --no-interactive --json`, `audit DIR --json`, `search DIR "consulta" --json`.
+
+Respeta el alcance pedido: no descargues un canal entero por un solo link.
+
+## Reuniones en vivo (con autorización)
+
+```bash
+transcriptex realtime --list-devices
+transcriptex realtime --language es --output OUT/reunion.txt
+```
+
+- Detén con Ctrl+C (SIGINT) y espera a que termine: genera `reunion.final.txt` con una pasada sobre el audio completo.
+- En Linux, `--monitor-stream N` aísla una sola aplicación.
+
+## Problemas
+
+- Fallos de descarga: `transcriptex setup --update` actualiza yt-dlp.
+- `transcriptex doctor --json` muestra la GPU compilada (cuda/vulkan/metal/cpu), las herramientas y los modelos.
+- No ejecutes `transcriptex cookies` sin que el usuario lo pida.

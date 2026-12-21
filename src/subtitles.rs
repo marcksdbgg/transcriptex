@@ -6,7 +6,8 @@ use regex::Regex;
 use serde_json::Value;
 
 static TAG_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"<[^>]+>").unwrap());
-static HEADER_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(WEBVTT|NOTE|STYLE|REGION)\b").unwrap());
+// Cabeceras VTT, incluidas las de YouTube ("Kind: captions", "Language: es").
+static HEADER_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(WEBVTT|NOTE|STYLE|REGION)\b|^(Kind|Language):\s*\S+$").unwrap());
 static DIGITS_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\d+$").unwrap());
 static CUE_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(\d{1,2}:\d{2}(?::\d{2})?[.,]\d+)\s*-->\s*(\d{1,2}:\d{2}(?::\d{2})?[.,]\d+)").unwrap()
@@ -329,6 +330,7 @@ mod tests {
         assert_eq!(parse_xml_timedtext("<transcript><text start=\"0\">Alpha</text><text>Beta</text></transcript>").unwrap(), "Alpha\nBeta");
         assert_eq!(parse_subtitle_bytes(b"1\n00:00:00,000 --> 00:00:01,000\nHola\n", "srt"), "Hola");
         assert_eq!(parse_vtt_or_srt("A\nA\nB\nB\nC"), "A\nB\nC");
+        assert_eq!(parse_vtt_or_srt("WEBVTT\nKind: captions\nLanguage: es\n\n00:00:00.000 --> 00:00:01.000\nHola"), "Hola");
         assert_eq!(clean_line("Tom &amp; <b>Jerry</b>"), "Tom & Jerry");
     }
 
