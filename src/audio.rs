@@ -16,7 +16,17 @@ use symphonia::core::probe::Hint;
 
 pub const SAMPLE_RATE: u32 = 16_000;
 
+/// Extensiones que Symphonia decodifica de forma fiable. Para contenedores con AAC
+/// (MP4/M4A/MOV/WebM/MKV...) se usa ffmpeg: Symphonia no soporta HE-AAC (SBR/PS),
+/// muy común en TikTok y YouTube, y lo decodificaría mal sin avisar.
+const SYMPHONIA_SAFE: &[&str] = &["wav", "wave", "mp3", "flac", "ogg", "oga"];
+
 pub fn load_16k_mono(path: &Path, quiet: bool) -> Result<Vec<f32>> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if !SYMPHONIA_SAFE.contains(&ext.as_str()) {
+        return decode_ffmpeg(path, quiet)
+            .with_context(|| format!("no se pudo decodificar el audio de {}", path.display()));
+    }
     match decode_symphonia(path) {
         Ok(samples) if !samples.is_empty() => Ok(samples),
         Ok(_) | Err(_) => decode_ffmpeg(path, quiet)

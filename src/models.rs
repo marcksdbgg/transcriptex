@@ -66,14 +66,14 @@ pub fn vad_model(quiet: bool) -> Result<PathBuf> {
 
 pub fn ocr_models(quiet: bool) -> Result<(PathBuf, PathBuf)> {
     let dir = models_dir().join("ocrs");
-    let detection = dir.join("text-detection.rten");
-    let recognition = dir.join("text-recognition.rten");
+    let detection = dir.join("text-detection.onnx");
+    let recognition = dir.join("text-recognition.onnx");
     let base = "https://ocrs-models.s3-accelerate.amazonaws.com";
     if !detection.exists() {
-        net::download(&format!("{base}/text-detection.rten"), &detection, "modelo OCR (detección)", None, quiet)?;
+        net::download(&format!("{base}/text-detection.onnx"), &detection, "modelo OCR (detección)", None, quiet)?;
     }
     if !recognition.exists() {
-        net::download(&format!("{base}/text-recognition.rten"), &recognition, "modelo OCR (reconocimiento)", None, quiet)?;
+        net::download(&format!("{base}/text-recognition.onnx"), &recognition, "modelo OCR (reconocimiento)", None, quiet)?;
     }
     Ok((detection, recognition))
 }

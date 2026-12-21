@@ -9,6 +9,8 @@ mod cmd_run;
 mod cmd_scan;
 mod cmd_search;
 mod cmd_transcribe;
+mod fsutil;
+mod index;
 mod models;
 mod net;
 mod realtime;
@@ -16,7 +18,9 @@ mod report;
 mod subtitles;
 mod tiktok;
 mod tools;
+mod urls;
 mod util;
+mod youtube;
 mod ytdlp;
 
 use clap::{Parser, Subcommand};

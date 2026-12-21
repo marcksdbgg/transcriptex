@@ -167,13 +167,14 @@ impl AsrEngine {
         params.set_print_timestamps(false);
         params.set_no_context(opts.no_context);
         params.set_suppress_blank(true);
-        params.set_token_timestamps(opts.word_timestamps);
+        // Los tiempos por token permiten partir segmentos largos en frases cortas.
+        params.set_token_timestamps(true);
         if let Some(prompt) = &opts.initial_prompt {
             params.set_initial_prompt(prompt);
         }
         if let Some(vad) = &vad_path {
-            params.enable_vad(true);
             params.set_vad_model_path(Some(vad));
+            params.enable_vad(true);
             let mut vp = WhisperVadParams::new();
             vp.set_min_silence_duration(500);
             vp.set_speech_pad(200);
@@ -188,13 +189,19 @@ impl AsrEngine {
             if text.is_empty() {
                 continue;
             }
-            let words = if opts.word_timestamps { collect_words(&seg, ctx) } else { Vec::new() };
-            segments.push(Segment {
+            let words = collect_words(&seg, ctx);
+            let segment = Segment {
                 start: seg.start_timestamp() as f64 / 100.0,
                 end: seg.end_timestamp() as f64 / 100.0,
                 text,
                 words,
-            });
+            };
+            for mut part in split_long_segment(segment, MAX_SEGMENT_S) {
+                if !opts.word_timestamps {
+                    part.words.clear();
+                }
+                segments.push(part);
+            }
         }
         Ok(TranscribeOutput {
             segments,
@@ -202,6 +209,39 @@ impl AsrEngine {
             duration: samples.len() as f64 / crate::audio::SAMPLE_RATE as f64,
         })
     }
+}
+
+/// Segmentos más largos que esto se parten en frases (subtítulos legibles, tiempos útiles).
+pub const MAX_SEGMENT_S: f64 = 10.0;
+
+/// Parte un segmento largo por palabras: corta tras puntuación cuando la parte pasa de
+/// ~40 % del máximo, y obligatoriamente al llegar al máximo.
+pub fn split_long_segment(segment: Segment, max_s: f64) -> Vec<Segment> {
+    if segment.end - segment.start <= max_s || segment.words.len() < 2 {
+        return vec![segment];
+    }
+    let mut parts = Vec::new();
+    let mut current: Vec<Word> = Vec::new();
+    let flush = |current: &mut Vec<Word>, parts: &mut Vec<Segment>| {
+        if current.is_empty() {
+            return;
+        }
+        let text = current.iter().map(|w| w.word.as_str()).collect::<Vec<_>>().join(" ");
+        parts.push(Segment { start: current[0].start, end: current.last().unwrap().end, text, words: std::mem::take(current) });
+    };
+    for word in segment.words.iter().cloned() {
+        let ends_sentence = word.word.ends_with(['.', '?', '!', ',', ';', ':']);
+        current.push(word);
+        let span = current.last().unwrap().end - current[0].start;
+        if span >= max_s || (ends_sentence && span >= max_s * 0.4) {
+            flush(&mut current, &mut parts);
+        }
+    }
+    flush(&mut current, &mut parts);
+    if let Some(first) = parts.first_mut() {
+        first.start = first.start.min(segment.start);
+    }
+    parts
 }
 
 /// Agrupa tokens en palabras: un token que empieza con espacio abre palabra nueva.
@@ -234,4 +274,25 @@ fn collect_words(seg: &whisper_rs::WhisperSegment<'_>, ctx: &WhisperContext) -> 
     }
     words.retain(|w| !w.word.is_empty());
     words
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(start: f64, end: f64, word: &str) -> Word {
+        Word { start, end, word: word.into(), probability: 1.0 }
+    }
+
+    #[test]
+    fn splits_long_segments_at_punctuation() {
+        let words = vec![w(0.0, 1.0, "Hola"), w(1.0, 4.5, "amigos,"), w(4.6, 8.0, "miren"), w(8.0, 11.0, "esto."), w(11.0, 13.0, "Fin")];
+        let seg = Segment { start: 0.0, end: 13.0, text: "Hola amigos, miren esto. Fin".into(), words };
+        let parts = split_long_segment(seg, 10.0);
+        let texts: Vec<&str> = parts.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(texts, vec!["Hola amigos,", "miren esto.", "Fin"]);
+        assert_eq!((parts[1].start, parts[1].end), (4.6, 11.0));
+        let short = Segment { start: 0.0, end: 3.0, text: "corto".into(), words: vec![] };
+        assert_eq!(split_long_segment(short, 10.0).len(), 1);
+    }
 }
