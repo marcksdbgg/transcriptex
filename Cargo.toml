@@ -1,6 +1,6 @@
 [package]
 name = "transcriptex"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 rust-version = "1.85"
 description = "Transcripción local (Whisper), exportación de canales de YouTube, captura en vivo y análisis completo de TikTok en un solo binario."

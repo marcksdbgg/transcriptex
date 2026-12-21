@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.0.1 — 2026-12-21
+
+- Publicación: se agregan las variantes Vulkan (Linux y Windows) y CUDA para Windows, que no se compilaron en 1.0.0.
+  Las variantes GPU de Windows se compilan con Ninja dentro del entorno MSVC.
+
 ## 1.0.0 — 2026-12-21
 
 Reescritura completa en Rust: un solo binario autónomo para Linux, Windows y macOS.
