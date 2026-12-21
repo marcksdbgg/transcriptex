@@ -135,8 +135,16 @@ def _pip_install(
     index_url: str | None = None,
     extra_index_url: str | None = None,
 ) -> None:
-    """Run `python -m pip install <packages>` in the current interpreter."""
-    cmd = [sys.executable, "-m", "pip", "install", *packages]
+    """Install packages into the current interpreter.
+
+    Uses ``python -m pip`` when available; environments created by ``uv``
+    have no pip module, so ``uv pip install --python <interpreter>`` is used.
+    """
+    packages = list(packages)
+    if _try_import("pip") or not shutil.which("uv"):
+        cmd = [sys.executable, "-m", "pip", "install", *packages]
+    else:
+        cmd = ["uv", "pip", "install", "--python", sys.executable, *packages]
     if index_url:
         cmd += ["--index-url", index_url]
     if extra_index_url:
@@ -273,3 +281,11 @@ def ensure_pyaudiowpatch() -> None:
 def ensure_numpy() -> None:
     """Shorthand: make sure numpy is available."""
     ensure("numpy")
+
+
+def ensure_keyframe_deps() -> None:
+    """Shorthand: OpenCV, NumPy, Pillow and the local RapidOCR engine for TikTok frames."""
+    # rapidocr-onnxruntime pulls in OpenCV (cv2) and onnxruntime.
+    ensure("numpy", "PIL:Pillow", "rapidocr_onnxruntime:rapidocr-onnxruntime")
+    ensure("cv2:opencv-python")
+
