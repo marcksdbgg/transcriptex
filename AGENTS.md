@@ -2,93 +2,61 @@
 
 ## Setup
 
-- Python 3.10+. Venv at `.venv/`. Use `.venv\Scripts\python.exe` on Windows, `.venv/bin/python` on Linux.
-- `ffmpeg` must be on PATH for the channel `asr` pipeline; single-file ASR uses PyAV.
-- Install: `pip install -e .` (editable) or `pip install -r requirements.txt`.
+- Rust 1.85+ (probado con 1.93), CMake y un compilador C++: whisper.cpp se compila dentro de `whisper-rs-sys`.
+- GPU opcional en tiempo de compilación: `--features cuda` (CUDA toolkit), `--features vulkan` (Vulkan SDK; si faltan los headers, define `VULKAN_SDK` con `include/`, `lib/` y `bin/glslc`); en macOS siempre se compila con Metal.
+- En tiempo de ejecución no hay dependencias: yt-dlp, ffmpeg (si no está en el PATH), Deno (si no hay Node/Deno/Bun), los modelos Whisper/VAD y los modelos OCR se descargan en `util::data_dir()` (`TRANSCRIPTEX_HOME` la reemplaza).
 
 ## Commands
 
 ```bash
-# Run tests (unittest, not pytest)
-.venv\Scripts\python.exe -m unittest discover -s tests -v
-
-# Run a single test module
-.venv\Scripts\python.exe -m unittest discover -s tests -p "test_url_utils.py" -v
-
-# Run the CLI
-.venv\Scripts\python.exe -m transcriptex <command> [args]
-
-# Validate no old name references remain
-.venv\Scripts\python.exe validate_refactor.py
+cargo test                                   # pruebas unitarias, sin red ni modelos
+cargo build --release --features cuda        # binario en target/release/transcriptex
+target/release/transcriptex doctor           # backend GPU, herramientas y modelos
+scripts/gen-cli-docs.sh                      # regenera docs/cli.md desde --help
 ```
 
-No linter, formatter, typechecker, or CI is configured.
-
-## Windows console encoding
-
-`asr.py` configures stdout/stderr as UTF-8 when supported, including direct
-`run_asr()` calls. Preserve this protection for Unicode progress messages.
-The latest regression suite was run on Linux; Windows capture still needs
-validation on a Windows machine.
-
-## Auto-Installation of Heavy Dependencies
-
-`transcriptex/dependency_manager.py` provides `ensure_*` helpers that install missing
-packages **into the current interpreter** (usually `.venv/`) via `subprocess` + `pip`.
-
-- `faster-whisper` is installed on-demand for ASR. PyTorch is not required by the CTranslate2 inference path.
-- GPU detection uses CTranslate2 and VRAM sizing uses `nvidia-smi`, without requiring or installing PyTorch.
-- `pyaudiowpatch` and `numpy` are installed on-demand for `realtime`.
-- `yt-dlp` and `yt-dlp-ejs` are core dependencies; `dependency_manager` guards them too.
-- YouTube downloads (ASR audio, `run` metadata) require **Node.js, Deno, or Bun on PATH** for yt-dlp's EJS challenge solver (since yt-dlp 2025.11). Without it, downloads fail with *"Requested format is not available"*.
-
-This means the CLI no longer crashes with *"faster-whisper is not installed"* or
-*"torch not installed"*; it prompts for installation and continues.
+Si otro proceso está compilando, usa un `CARGO_TARGET_DIR` propio para no bloquearte. CI: `.github/workflows/ci.yml`. Releases (tag `vX.Y.Z`): `.github/workflows/release.yml`, más `packaging/install.sh` e `install.ps1`.
 
 ## Architecture
 
-Single package `transcriptex/` with 8 CLI subcommands dispatched from `cli.py`:
+Un solo crate binario (`src/`). Subcomandos despachados desde `main.rs`:
 
 | Command | Module | Purpose |
 |---|---|---|
-| `run` | `transcriber.py` | Channel subtitle export (no audio download) |
-| `transcribe` | `transcribe_single.py` + `subtitle_segments.py` | One/multiple files or URLs; subtitles first, batched ASR fallback, shared model |
-| `asr` | `asr.py` + `asr_engine.py` | Batch Whisper fallback for videos without subtitles |
-| `realtime` | `realtime.py` + `realtime_linux.py` + `live_decoder.py` | Windows WASAPI / Linux PipeWire capture; bounded pause-aware decoding and final full-audio pass |
-| `audit` | `audit.py` | Compare `video_index.csv` vs files on disk |
-| `search` | `search.py` | Search across transcripts and metadata |
-| `scan` | `scan.py` | Coverage discovery and index reconciliation |
-| `cookies` | `cookies.py` | Explicit interactive cookie setup/status |
+| `run` | `cmd_run.rs` + `youtube.rs` | Exporta los subtítulos de un canal (sin descargar audio) |
+| `transcribe` | `cmd_transcribe.rs` | Uno o varios archivos/URLs; subtítulos primero y ASR local como respaldo, con un solo modelo |
+| `asr` | `cmd_asr.rs` | ASR por lotes para los videos `no_subtitles` del índice |
+| `realtime` | `realtime/` | Linux con `parec` (PipeWire/Pulse), Windows (WASAPI loopback) y macOS vía cpal; decodificación por pausas y pasada final |
+| `audit` / `search` / `scan` | `cmd_audit.rs`, `cmd_search.rs`, `cmd_scan.rs` | Índice frente a disco, búsqueda y conciliación |
+| `cookies` | `cmd_cookies.rs` | Exporta cookies con `yt-dlp --cookies-from-browser` (solo si se pide) |
+| `tiktok` | `tiktok/` | Metadatos de la página, comentarios en árbol, cuadros con OCR (ocrs), transcripción, RESUMEN.md |
+| `doctor` / `setup` | `cmd_doctor.rs` | Diagnóstico y descargas anticipadas |
 
-- `models.py`: shared dataclasses (`VideoRecord`, `PlaylistRecord`, `ChannelInfo`, `SubtitleTrack`, `TranscriptResult`).
-- Heavy inference and capture imports (`faster_whisper`, `numpy`, `pyaudiowpatch`) are **lazy** — only loaded when needed. PyTorch and sounddevice are not required.
-- `asr.py` saves `video_index.csv` incrementally after each video — crash-safe and resumable.
-- `cli.py` has backward compat: if first arg is not a known subcommand, it assumes `run`.
-- `dependency_manager.py`: auto-installs missing heavy deps (`faster-whisper`, `pyaudiowpatch`, `numpy`, `yt-dlp`) into the running interpreter on first use.
+Módulos compartidos:
+- `report.rs`: contrato `--json`/`--quiet`, `out!`, errores tipados.
+- `asr.rs`: whisper-rs, VAD Silero, paso de GPU a CPU, tiempos por palabra y partición en frases.
+- `audio.rs`, `models.rs`, `tools.rs`, `ytdlp.rs`, `subtitles.rs`.
+- `fsutil.rs`, `urls.rs`, `index.rs` (`video_index.csv`).
+
+La implementación Python 0.1 (`transcriptex/`, `tests/`, `pyproject.toml`) se conserva como referencia de comportamiento; no la amplíes.
 
 ## Conventions
 
-- `os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"` is set in `asr.py` to avoid Windows symlink permission errors. Preserve this if refactoring.
-- Transcript files follow the pattern `Title [VIDEOID].txt` with a metadata header block.
-- `video_index.csv` in `_meta/` is the central index — all pipelines read/write it.
-- The old package name was `yt_channel_transcriber` / `yt-channel`. Use `validate_refactor.py` to verify no references remain after renames.
+- Los archivos de transcripción siguen el patrón `Title [VIDEOID].txt`, con un bloque de metadatos como cabecera.
+- `_meta/video_index.csv` es el índice central (columnas fijas, CRLF, sin BOM); todos los pipelines lo leen y escriben de forma atómica.
+- Todo texto para humanos pasa por `out!` o `eprintln!`; nunca uses `println!` directo en un comando (con `--json`, stdout lleva un único documento JSON).
+- Los errores de argumentos usan `report::value_error` para que `error_type` sea estable.
+- Sin argumentos de subcomando: un link de TikTok va a `tiktok` y cualquier otra cosa a `run`.
 
 ## Automation and live invariants
 
-- Reporting commands keep stdout as one JSON document with `--json`; diagnostics
-  go to stderr. Preserve this for nested modules and error paths.
-- `transcribe --format json` writes segments, while `--json` prints a report.
-  Multi-input calls reuse one lazy ASREngine and return `report.results`.
-- URL `--source auto` prefers captions; `subtitles` must never invoke ASR.
-- ASREngine file batching defaults to 8 on CUDA / sequential on CPU, and reduces
-  batch size on OOM before any export is written. CPU and no-VAD paths stay sequential.
-- Linux previews are provisional; only confirmed events enter the live TXT.
-  Forced cuts retain overlap and filter previously committed word timings.
-- SIGINT must stop capture subprocesses, drain queued frames and flush speech.
-  Finalization uses temporary per-source audio; only `--record-audio` retains WAVs.
-- Keep microphone and application sources isolated. Never recover a vanished
-  `--monitor-stream` by switching to all system playback. Source labels are not diarization.
-- Relevant regression tests: `test_transcribe_automation.py`, `test_asr_engine.py`,
-  `test_live_decoder.py`, `test_realtime_linux.py`, `test_capture_sources.py`; hardware/network benchmarks are separate.
-
-- Validate audio source names before opening parec; PipeWire can otherwise route an unknown target to the default microphone. Disable node fallback/reconnect and verify the actual capture route. Isolated PipeWire sink-input capture uses `target.object`, not a regular source index.
+- Los comandos de reporte mantienen stdout como un solo documento JSON con `--json`; los diagnósticos van a stderr, también desde módulos anidados y caminos de error.
+- `transcribe --format json` escribe los segmentos, mientras que `--json` imprime un reporte. Con varios inputs se reutiliza un AsrEngine perezoso y se devuelve `report.results`.
+- En URLs, `--source auto` prefiere los subtítulos; `subtitles` nunca debe invocar ASR.
+- Audio: los contenedores con AAC (MP4/M4A/MOV/WebM/MKV) se decodifican con ffmpeg, porque Symphonia no soporta HE-AAC y produciría basura sin avisar. Symphonia solo para WAV/MP3/FLAC/OGG.
+- whisper-rs: `set_vad_model_path` va antes de `enable_vad` (si no, hace panic).
+- TikTok: sin navegador, sin login y sin cookies del usuario. Los comentarios se obtienen con varias pasadas de paginación unidas por `cid`, y nunca se esquiva el WAF de la página de perfil.
+- Realtime: los previews son provisionales y solo los eventos confirmados entran al TXT. Los cortes forzados conservan solapamiento y filtran las palabras ya confirmadas por tiempo.
+- SIGINT (flag global `report::interrupted()`) debe detener la captura, vaciar los frames en cola y cerrar la frase. La finalización usa audio temporal por fuente; solo `--record-audio` conserva los WAV.
+- Mantén aisladas las fuentes de micrófono y de aplicación. Nunca recuperes un `--monitor-stream` desaparecido pasando a todo el audio del sistema. Las etiquetas de fuente no son diarización.
+- Valida los nombres de fuente antes de abrir `parec`: PipeWire podría enrutar un destino desconocido al micrófono por defecto. Desactiva el fallback/reconexión de nodos y verifica la ruta real de captura. La captura aislada de un sink-input de PipeWire usa `target.object`, no un índice de source normal.

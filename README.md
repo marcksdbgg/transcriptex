@@ -1,519 +1,297 @@
-# transcriptEX
+# transcriptex
 
-> CLI tool to export transcripts from YouTube channels, transcribe local media files and YouTube URLs, capture realtime audio, audit transcript collections, and search across transcripts — all without an official YouTube API key.
+Herramienta de línea de comandos para transcribir y analizar contenido de video **en tu propia máquina**:
 
-**Version:** `0.1.0` | **Python:** 3.10+ | **Package name:** `transcriptex`
+- **TikTok**: con solo pasar un link entrega metadatos, transcripción con tiempos, cuadros clave con el texto en pantalla (OCR), todos los comentarios en árbol cronológico y un resumen listo para leer.
+- **Transcripción local** de archivos y URLs con Whisper (whisper.cpp): GPU NVIDIA (CUDA), cualquier GPU (Vulkan), Apple (Metal) o CPU.
+- **Canales de YouTube**: exporta los subtítulos de todos los videos, ordenados por playlist, y transcribe localmente los que no tienen.
+- **Captura en vivo** del audio del sistema o del micrófono (reuniones, clases, transmisiones).
+- **Auditoría, búsqueda y conciliación** de colecciones de transcripciones.
 
----
+**Versión:** 1.0.0 (reescrita en Rust) · **Plataformas:** Linux, Windows, macOS · **Sin clave de API ni inicio de sesión.**
 
-## Table of Contents
-
-1. [What this tool does](#what-this-tool-does)
-2. [Architecture / Module Overview](#architecture--module-overview)
-3. [Installation](#installation)
-4. [Commands](#commands)
-   - [run — Export YouTube channel transcripts](#1-run--export-youtube-channel-transcripts)
-   - [transcribe — Transcribe files or video URLs](#2-transcribe--transcribe-files-or-video-urls)
-   - [asr — Batch ASR fallback for missing subtitles](#3-asr--batch-asr-fallback-for-missing-subtitles)
-   - [realtime — Live system audio transcription](#4-realtime--live-system-audio-transcription)
-   - [audit — Audit an existing channel output folder](#5-audit--audit-an-existing-channel-output-folder)
-   - [search — Search transcripts](#6-search--search-transcripts)
-5. [Output Layout](#output-layout)
-6. [Notes & Tips](#notes--tips)
+> La versión 1.x es un **binario autónomo**: no necesita Python, pip, PyTorch ni faster-whisper. Las herramientas externas que usa (yt-dlp, ffmpeg y, si falta, Deno) y los modelos se descargan solos la primera vez, en una carpeta propia y con su versión registrada. Eso elimina los fallos por versiones de paquetes que tenía la versión Python 0.1 (ver [Versión Python anterior](#versión-python-anterior)).
 
 ---
 
-## What This Tool Does
+## Contenido
 
-- Accepts a YouTube channel URL and exports transcripts for every video, organized by playlist folders.
-- Indexes videos across channel tabs (`videos`, `shorts`, `streams`).
-- Fetches YouTube's native subtitle tracks (manual + auto-generated) — **no audio downloaded** in the main flow.
-- Falls back to local GPU transcription (`faster-whisper`) via the `asr` command for videos with no subtitles.
-- **Transcribes local audio/video files or YouTube URLs** via the `transcribe` command (SRT, VTT, TXT, JSON output).
-- **Captures and transcribes live system audio** through PulseAudio/PipeWire on Linux or WASAPI Loopback on Windows.
-- Includes an `audit` command to detect missing, orphaned, or duplicate transcript files.
-- Includes a `search` command to find and export transcripts by keyword, phrase, regex, video ID, or playlist.
-- Writes detailed metadata reports in a `_meta` folder per channel.
+1. [Instalación](#instalación)
+2. [Primeros pasos](#primeros-pasos)
+3. [Análisis de TikTok](#análisis-de-tiktok)
+4. [Transcribir archivos y URLs](#transcribir-archivos-y-urls)
+5. [Canales de YouTube](#canales-de-youtube-run-asr-scan-audit-search)
+6. [Transcripción en vivo](#transcripción-en-vivo-realtime)
+7. [Cookies de YouTube](#cookies-de-youtube)
+8. [Uso desde Claude y Codex](#uso-desde-claude-y-codex)
+9. [Automatización: --json y códigos de salida](#automatización---json-y-códigos-de-salida)
+10. [Versiones, datos y diagnóstico](#versiones-datos-y-diagnóstico)
+11. [Compilar desde el código](#compilar-desde-el-código)
+12. [Arquitectura](#arquitectura)
+13. [Versión Python anterior](#versión-python-anterior)
 
----
-
-## Architecture / Module Overview
-
-```
-transcriptex/
-├── __init__.py          # Package version (0.1.0)
-├── __main__.py          # Enables: python -m transcriptex
-├── cli.py               # Argument parser & command dispatcher (8 subcommands)
-├── models.py            # Shared dataclasses: VideoRecord, PlaylistRecord, ChannelInfo, SubtitleTrack, TranscriptResult
-├── url_utils.py         # YouTube URL normalization, video/playlist ID extraction
-├── fs_utils.py          # Filename sanitization, transcript filename builder, directory helpers
-├── youtube_client.py    # YouTubeClient class: channel discovery, playlist/video indexing, audio download via yt-dlp
-├── subtitle_parser.py   # Subtitle parsers: VTT/SRT, JSON3, TTML/XML/SRV
-├── transcriber.py       # ChannelTranscriber class: full channel export pipeline + CSV/JSON reports
-├── asr_engine.py        # ASREngine class: lazy-loading wrapper around faster-whisper WhisperModel
-├── asr.py               # Batch ASR pipeline: reads video_index.csv, downloads audio, transcribes, updates CSV
-├── transcribe_single.py # SingleTranscriber class: transcribes one local file or YouTube URL
-├── subtitle_segments.py # Timed subtitle cues for URL exports
-├── live_decoder.py      # Pause-aware bounded Linux recognition with provisional previews
-├── realtime_linux.py    # PipeWire/PulseAudio capture and full-recording finalization
-└── realtime.py          # Realtime configuration and Windows WASAPI backend
-```
-
-**Key design points:**
-- Heavy inference and capture imports (`faster_whisper`, `numpy`, `pyaudiowpatch`) are lazy — only loaded when actually used. PyTorch and sounddevice are not required.
-- `ASREngine` handles CUDA availability detection and falls back to `cpu/int8` automatically.
-- The `asr` pipeline saves `video_index.csv` incrementally after each video, making it crash-safe and resumable.
-- `ChannelTranscriber` uses `YouTubeClient` for all network calls, keeping concerns separated.
+Referencia completa de todas las opciones: [docs/cli.md](docs/cli.md).
 
 ---
 
-## Installation
+## Instalación
 
-### Requirements
-
-- Python 3.10+
-- `yt-dlp >= 2026.2.4`
-- `ffmpeg` on PATH for the channel ASR extraction pipeline and media conversion. Single-file ASR decodes through PyAV; single-video URLs keep compressed audio.
-- Linux realtime: PulseAudio client utilities (`parec`, `pactl`), also supported on PipeWire.
+### Linux y macOS
 
 ```bash
-pip install -r requirements.txt
+curl -fsSL https://github.com/marcksdbgg/transcriptex/releases/latest/download/install.sh | sh
 ```
 
-### Optional — ASR / Realtime (GPU strongly recommended)
+### Windows (PowerShell)
 
-```bash
-# faster-whisper for ASR and single file transcription
-pip install faster-whisper
-
-# faster-whisper uses CTranslate2 for GPU acceleration; PyTorch is not its inference engine.
-# Configure the compatible CUDA/cuDNN runtime for CTranslate2 on your platform.
-
-# Realtime audio capture (Windows only)
-pip install pyaudiowpatch numpy
+```powershell
+irm https://github.com/marcksdbgg/transcriptex/releases/latest/download/install.ps1 | iex
 ```
 
-### Install as CLI tool
+El instalador elige la variante según tu equipo, verifica el SHA-256 y comprueba que el binario arranque. Si la variante con GPU no arranca, instala la variante CPU. Al final ejecuta `transcriptex setup` para descargar el modelo y las herramientas.
 
-```bash
-# Editable install (recommended for development)
-pip install -e .
+| Variante | Para quién | Requisitos | Velocidad (60 s de video) |
+|---|---|---|---|
+| `cuda` | NVIDIA | Driver + runtime CUDA 12 (cuBLAS) | ~3 s |
+| `vulkan` | Cualquier GPU (NVIDIA, AMD, Intel) | Solo el driver de la GPU | ~9 s |
+| `metal` | Mac (Apple Silicon o Intel) | Nada | rápido |
+| `cpu` | Cualquier equipo | Nada | ~45 s (usa el modelo cuantizado) |
 
-# Or install from source
-pip install .
-```
+Para elegir la variante a mano: `TRANSCRIPTEX_VARIANT=vulkan` (o `$env:TRANSCRIPTEX_VARIANT='vulkan'` en Windows). Para una versión concreta: `TRANSCRIPTEX_VERSION=v1.0.0`.
 
-After installation, the `transcriptex` command is available globally.
-
-Alternatively, run without installing:
-
-```bash
-python -m transcriptex <command> [args]
-```
-
-### Codex integration
-
-The reusable Codex skill is in `integrations/codex/transcriptex/`, including
-its small and large transparent PNG icons and `agents/openai.yaml` metadata.
-Install the CLI first, then copy the skill from this checkout:
-
-```bash
-mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills/transcriptex"
-cp -R integrations/codex/transcriptex/. "${CODEX_HOME:-$HOME/.codex}/skills/transcriptex/"
-```
-
-Invoke `$transcriptex` in Codex. If its icon is cached, reopen Codex to reload
-the skill metadata. FFmpeg remains available for media preparation and editing.
-Generated transcripts, scratch audio, logs and installation metadata are kept
-locally and ignored by Git.
+**Solo para `realtime` en Linux:** hacen falta `parec` y `pactl`, que vienen con PulseAudio o PipeWire (`pipewire-pulse`).
 
 ---
 
-## Commands
-
-### 1. `run` — Export YouTube Channel Transcripts
-
-Downloads subtitle tracks for every video in a YouTube channel and saves them as `.txt` files organized by playlist.
+## Primeros pasos
 
 ```bash
-transcriptex run "https://www.youtube.com/@channel_handle"
-# or equivalently (backward-compat shortcut):
-transcriptex "https://www.youtube.com/@channel_handle"
+transcriptex setup        # descarga yt-dlp, ffmpeg (si no está), el modelo Whisper, VAD y OCR
+transcriptex doctor       # muestra versiones, GPU compilada y qué está instalado
+transcriptex tiktok "https://www.tiktok.com/@cuenta/video/123"
+transcriptex transcribe reunion.mp4 --language es --format srt
 ```
 
-#### Options
-
-| Flag | Default | Description |
-|---|---|---|
-| `-o`, `--output` | `./output` | Root output directory |
-| `--lang-priority` | `es,en` | Comma-separated subtitle language preference order |
-| `--tabs` | `videos,shorts,streams` | Channel tabs to index |
-| `--retries` | `2` | Retry attempts for each video |
-| `--timeout` | `30` | Network timeout in seconds |
-| `--sleep` | `0.0` | Sleep between videos (seconds) |
-| `--force` | — | Regenerate transcripts even if the file already exists |
-| `--verbose` | — | Enable yt-dlp verbose output |
-
-#### Example
-
-```bash
-transcriptex run "https://www.youtube.com/@mychannel" \
-  --output ./exports \
-  --lang-priority es,en \
-  --retries 3 \
-  --force
-```
-
-**Exit codes:** `0` = success, `1` = fatal error, `2` = completed with failures.
+Sin `setup`, todo se descarga solo la primera vez que se necesita.
 
 ---
 
-### 2. `transcribe` — Transcribe Files or Video URLs
-
-Transcribes **local audio/video files** (MP4, MKV, MP3, WAV, etc.) with local `faster-whisper`. Video URLs prefer existing manual/automatic subtitles and fall back to local ASR when unavailable. One invocation can accept several inputs and reuse one ASR model.
+## Análisis de TikTok
 
 ```bash
-transcriptex transcribe <input_path> [more_inputs ...] [options]
+transcriptex tiktok "https://www.tiktok.com/@cuenta/video/7718543879510838536"
+transcriptex "https://www.tiktok.com/@cuenta/video/7718543879510838536"   # atajo: un link de TikTok basta
+transcriptex tiktok URL1 URL2 URL3 --json                                   # varios links, un solo modelo
+transcriptex tiktok "https://www.tiktok.com/@cuenta" --top 5 --scan 40      # los 5 más vistos de sus 40 últimos
 ```
 
-When given a local file, the file is read directly — **no download occurs**.  
-For a URL, `--source auto` tries native subtitles first, without loading a model or downloading audio. If subtitles are unavailable, yt-dlp downloads compressed audio temporarily and PyAV decodes it directly. `--source asr` forces recognition; `--source subtitles` fails instead of using ASR. The JSON report includes source, language, timing and the output path.
+Acepta links de video, carruseles de fotos (`/photo/`), perfiles y links cortos (`vm.tiktok.com`, `/t/`), incluso con la arroba de ancho completo (`＠`) que dejan algunas apps.
 
-#### Options
+### Qué entrega por cada video
 
-| Flag | Default | Description |
-|---|---|---|
-| `-o`, `--output` | *(same folder as input)* | Output directory. For local files: same folder as the input. For URLs: current dir |
-| `--format` | `txt` | Output format (see below) |
-| `--model` | `large-v3-turbo` | Whisper model size |
-| `--device` | `auto` | `auto` (GPU if available, else CPU), `cuda`, or `cpu` |
-| `--compute-type` | `auto` | `auto` (float16 for GPU, int8 for CPU), or explicit: `float16`, `int8_float16`, `int8`, `float32` |
-| `--language` | *(auto-detect)* | Language code, e.g. `es`, `en`. Empty = auto-detect |
-| `--beam-size` | `1` | Beam search width; `5` explores more candidates at greater cost, without guaranteeing better quality |
-| `--source` | `auto` | URL subtitles first; `subtitles` requires captions, `asr` forces recognition |
-| `--lang-priority` | `--language` or `es,en` | Subtitle language preferences |
-| `--batch-size` | `0` | Auto: 8 on CUDA / 1 on CPU; reduced on GPU OOM |
-| `--no-vad` | — | Disable silence filtering and batching |
-| `--json` | — | A single JSON report on stdout; diagnostics on stderr |
-| `--quiet` | — | Suppress the human summary |
-| `--verbose` | — | Enable verbose output |
+Carpeta `output/tiktok/@cuenta/AAAA-MM-DD_id/`:
 
-#### Formats
+| Archivo | Contenido |
+|---|---|
+| `RESUMEN.md` | Lectura rápida: números, autor, descripción, precios/teléfonos/códigos detectados, texto en pantalla, cuadros clave, transcripción y resumen de comentarios |
+| `analisis.json` | Todo junto, para procesar con otros programas |
+| `metadata.json` | Autor (usuario, nombre, seguidores, likes, videos, bio, contactos de la bio), descripción, hashtags, fecha (hora de Lima), duración, vistas, likes, comentarios, compartidos, guardados, música, id, URL y texto oficial en pantalla |
+| `transcripcion.txt` / `.srt` / `.json` | Lo que se dice, con tiempos por frase |
+| `frames/frame_NN_SSSS.SSs.jpg` | Cuadros clave sueltos (cambios de escena y de texto, sin duplicados casi iguales) |
+| `frames/contact_sheet.jpg` | Hoja de contacto con el segundo y el texto OCR de cada cuadro |
+| `frames.json` | Por cuadro: segundo, motivo, puntaje, texto OCR con cajas, entidades; más el texto en pantalla consolidado |
+| `comentarios.json` | Árbol comentario → respuestas en orden cronológico: autor, fecha, likes, si es del creador, si el creador respondió o dio like, a quién responde cada respuesta, categorías |
+| `comentarios.md` | El mismo árbol para leer, marcando preguntas sin respuesta del creador |
 
-| `--format` | Output | Description |
-|---|---|---|
-| **`txt`** | `.txt` | **Default.** Clean plain text. Segments joined with spaces. Blank line inserted on silences > 3s |
-| `srt` | `.srt` | Numbered subtitles with timestamps (`00:00:00,000 --> 00:00:00,000`) |
-| `vtt` | `.vtt` | WebVTT subtitles, compatible with HTML5 `<track>` |
-| `json` | `.json` | Full segment array: `[{"start": 0.0, "end": 2.5, "text": "..."}]` |
+Además, `output/tiktok/indice.md` lista todos los videos analizados y, en modo perfil, `@cuenta/perfil.json` guarda los videos revisados con sus vistas.
 
-#### Examples
+**Resumen de comentarios** (en `RESUMEN.md` y `comentarios.json` → `summary`): cuántos preguntan **precio**, piden **catálogo**, preguntan por **venta por unidad o mínimo**, **envío a provincia**, **dirección**, **contacto o WhatsApp**, muestran **intención de compra**; cuántas preguntas quedaron **sin respuesta del creador** (con la lista, las de más likes primero); qué responde el creador; comentarios con más likes; actividad por día.
 
-```bash
-# Minimal — plain text next to the video (default behavior)
-transcriptex transcribe "C:\Users\USER\Videos\TEST\2026-02-23 17-27-21.mp4"
-# → saves: C:\Users\USER\Videos\TEST\2026-02-23 17-27-21.txt
+### Cómo lo obtiene (sin navegador y sin login)
 
-# Force language (faster than auto-detect)
-transcriptex transcribe "C:\Users\USER\Videos\TEST\2026-02-23 17-27-21.mp4" --language es
+- **Metadatos y texto en pantalla:** JSON público de la página del video. TikTok guarda ahí el texto que el creador escribió sobre el video (`stickersOnItem`), que es exacto. El OCR lo complementa con lo que aparece en la imagen: precios en etiquetas, cajas, pantallas de celular.
+- **Comentarios:** API web pública de comentarios y de respuestas, paginada por cursor. La API a veces devuelve páginas cortas o repetidas, así que se hacen varias pasadas y se unen los resultados.
+- **Video:** yt-dlp gestionado. Los cuadros se toman con ffmpeg, el OCR con [ocrs](https://github.com/robertknight/ocrs) (Rust, local) y la transcripción con whisper.cpp.
 
-# Get timestamped subtitles (SRT)
-transcriptex transcribe "C:\Users\USER\Videos\TEST\2026-02-23 17-27-21.mp4" --format srt
+Las tres tareas lentas corren en paralelo: comentarios, cuadros con OCR y transcripción. Un video de 1 minuto con 200 comentarios tarda unos 15 s con GPU.
 
-# Get WebVTT (for HTML5 video players)
-transcriptex transcribe "C:\Users\USER\Videos\TEST\2026-02-23 17-27-21.mp4" --format vtt
+### Qué no se puede obtener
 
-# Get full segment data with timestamps as JSON
-transcriptex transcribe "C:\Users\USER\Videos\TEST\2026-02-23 17-27-21.mp4" --format json
+- **Enlace de la bio:** la página de perfil está protegida contra accesos automatizados; transcriptex no la esquiva. Se detectan los teléfonos, URLs y correos escritos en el texto de la bio.
+- **Comentarios ocultos o borrados:** TikTok los cuenta en el total pero no los muestra. Por ejemplo, de 212 «comentarios» públicos se obtienen ~182; el resumen muestra ambos números.
+- **Carruseles de fotos:** solo tienen música de fondo, así que no se transcriben; cada foto pasa por OCR.
+- **Videos privados o con restricción de edad:** no están disponibles sin sesión, y transcriptex no inicia sesión.
 
-# Force CPU (no GPU needed)
-transcriptex transcribe "C:\Users\USER\Videos\TEST\2026-02-23 17-27-21.mp4" --device cpu
-
-# Transcribe a YouTube URL — saves in current directory
-transcriptex transcribe "https://www.youtube.com/watch?v=VIDEOID" --language es
-```
-
-**Output file name:** For local files, the output file uses the same base name as the input (e.g., `2026-02-23 17-27-21.srt`). For YouTube URLs, it uses `transcript_<timestamp>.<format>`.
+Opciones útiles: `--max-frames 12`, `--no-comments`, `--no-frames`, `--no-transcribe`, `--keep-video`, `--language ''` (autodetectar), `--max-comments N`, `--no-replies`.
 
 ---
 
-#### Automation and multiple files
+## Transcribir archivos y URLs
 
 ```bash
-transcriptex transcribe video.mp4 recording.wav --language es --format json --json -o ./transcripts
-transcriptex transcribe "https://www.youtube.com/watch?v=VIDEOID" --source subtitles --json -o ./transcripts
-transcriptex transcribe "https://www.youtube.com/watch?v=VIDEOID" --source asr --language es --json -o ./transcripts
+transcriptex transcribe video.mp4                                  # TXT junto al archivo
+transcriptex transcribe audio.mp3 --format srt --language es
+transcriptex transcribe a.mp4 b.m4a c.wav -o ./transcripciones     # un solo modelo para todos
+transcriptex transcribe "https://www.youtube.com/watch?v=ID" --format json --json
+transcriptex transcribe "https://www.youtube.com/watch?v=ID" --source subtitles   # nunca usa ASR
 ```
 
-`--format json` writes the segment array; `--json` prints the command report.
-The report names the output file. Multiple inputs return `report.results`; exit 2
-means some inputs failed, while successful outputs remain available. Identical
-input arguments are processed once. Outputs are written atomically, and duplicate
-local stems in a shared output directory receive a path-derived suffix.
-`--batch-size 1` selects sequential ASR. Weights load lazily only if ASR is needed.
-
-### 3. `asr` — Batch ASR Fallback for Missing Subtitles
-
-After running `transcriptex run`, videos with no YouTube subtitles are marked `no_subtitles` in `video_index.csv`. This command processes those videos using local Whisper.
-
-```bash
-transcriptex asr "output/My Channel"
-```
-
-**Features:**
-- Reads `_meta/video_index.csv` automatically.
-- Downloads audio temporarily (deleted after transcription).
-- Updates `video_index.csv` incrementally after each video — crash-safe and resumable.
-- Displays a progress bar with ETA.
-
-#### Options
-
-| Flag | Default | Description |
-|---|---|---|
-| `--model` | `large-v3-turbo` | Whisper model |
-| `--device` | `cuda` | `cuda` or `cpu` |
-| `--compute-type` | `float16` | Quantization type |
-| `--language` | `es` | Language code |
-| `--beam-size` | `1` | Beam search size |
-| `--batch-size` | `16` | Audio chunk batch size |
-| `--force` | — | Re-transcribe videos that already have a file |
-| `--limit N` | `0` (no limit) | Process at most N videos per run |
-| `--sleep` | `0.0` | Seconds to wait between videos |
-| `--include-failed` | — | Also retry videos marked as `failed` (not just `no_subtitles`) |
-| `--verbose` | — | Show detailed yt-dlp download logs |
-
-#### Example
-
-```bash
-transcriptex asr "output/My Channel" \
-  --model large-v3-turbo \
-  --device cuda \
-  --compute-type float16 \
-  --language es \
-  --beam-size 5 \
-  --limit 50
-```
-
-#### Current channel state and resume path
-
-As of 2026-06-01, the `Jesús G. Maestro` channel is in this state:
-
-- 1,988 videos indexed.
-- 798 transcripts already existing on disk.
-- 94 videos transcribed from YouTube subtitles during the last `run` pass.
-- 1,050 videos still marked `no_subtitles` and ready for ASR fallback.
-- 46 videos marked `failed` because YouTube returned private/locked metadata.
-
-To resume the paused ASR batch, run the same command again:
-
-```bash
-transcriptex asr "output/Jesús G. Maestro"
-```
-
-The command is resumable: it reads `_meta/video_index.csv`, skips videos that already have a transcript file, and only processes rows still marked `no_subtitles` unless you add `--include-failed`.
-
-To retry the private/locked videos as well, use cookies:
-
-```bash
-transcriptex asr "output/Jesús G. Maestro" --include-failed --cookies cookies.txt
-```
+- Las URLs usan primero los subtítulos existentes (`--source auto`); si no hay, descargan el audio y lo transcriben localmente. `--source asr` fuerza el reconocimiento.
+- Formatos: `txt` (párrafos según las pausas), `srt`, `vtt` y `json` (segmentos con `start`, `end` y `text`).
+- `--model`: `large-v3-turbo` (por defecto), `large-v3`, `medium`, `small`, `base`, `tiny`, variantes cuantizadas como `large-v3-turbo-q5_0`, o la ruta a un `.bin` de whisper.cpp.
+- `--no-vad` desactiva el filtro de silencios (VAD Silero integrado).
+- `--batch-size` y `--compute-type` se aceptan por compatibilidad con la versión Python; whisper.cpp no los usa.
 
 ---
 
-### 4. `realtime` — Live System Audio Transcription
+## Canales de YouTube (`run`, `asr`, `scan`, `audit`, `search`)
 
-Linux uses **PulseAudio/PipeWire**; Windows uses **WASAPI** and requires
-`pyaudiowpatch`. List devices before selecting a source:
+```bash
+transcriptex run "https://www.youtube.com/@canal" -o ./output                    # subtítulos de todos los videos
+transcriptex asr "output/Canal" --language es --include-failed                   # ASR local para los que no tienen
+transcriptex scan "output/Canal" --no-interactive                                # qué falta en disco
+transcriptex audit "output/Canal"                                                # índice vs archivos
+transcriptex search "output/Canal" "palabra clave" --save-csv --export-top 10    # buscar y exportar
+```
+
+Estructura de salida (igual que en 0.1, compatible con carpetas existentes):
+
+```
+output/<Canal>/
+  <Playlist> [PLxxxx]/Título [VIDEOID].txt     # encabezado con metadatos + texto
+  Sin_Playlist/...
+  _meta/video_index.csv                        # índice central (estado por video)
+  _meta/playlists.csv, run_report.json, asr_progress.json, scan_*.json ...
+```
+
+Mejoras respecto de 0.1: `asr` ya no reintenta para siempre cuando YouTube limita la velocidad (`--max-rate-limit-waits`); `scan` por URL conserva los estados existentes en vez de reiniciarlos; las cookies de Firefox funcionan también en Linux y macOS; las cabeceras VTT (`Kind:`, `Language:`) ya no se cuelan en el texto.
+
+---
+
+## Transcripción en vivo (`realtime`)
 
 ```bash
 transcriptex realtime --list-devices
-# Linux:
-transcriptex realtime --language es --output meeting.txt
+transcriptex realtime --language es --output reunion.txt                          # audio del sistema
+transcriptex realtime --language es --source "MONITOR" --monitor-stream 123 \
+  --microphone @DEFAULT_SOURCE@ --output reunion.txt                              # app aislada + micrófono (Linux)
 ```
 
-Press **Ctrl+C** to stop. Linux drains queued audio and confirms the current
-utterance, then generates `meeting.final.txt` from the full recording. Audio is
-spooled locally into temporary WAV files and removed on completion; add
-`--record-audio` to retain separate source WAVs, or `--no-finalize` to skip the
-full-recording pass. An abrupt kill cannot perform finalization; the live TXT
-already written remains usable. New transcript/audio files request mode 0600 on filesystems that support POSIX permissions.
-
-`[Parcial]` console lines are previews and can change. The live TXT contains only
-confirmed segments. Linux commits at pauses instead of cutting every three
-seconds. Long utterances use overlapping bounded windows and word timestamps to
-avoid repeating the overlap. Source labels are **not speaker diarization**.
-
-| Flag | Default | Description |
-|---|---|---|
-| `--model` | `large-v3-turbo` | Local Whisper model |
-| `--device` | `auto` | CUDA if available, otherwise CPU |
-| `--compute-type` | `auto` | float16 on CUDA / int8 on CPU |
-| `--language` | auto | Language code |
-| `--beam-size` | `1` | Live decoding beam |
-| `--chunk-duration` | `3.0` | Linux preview interval / Windows buffer window |
-| `--source` | `@DEFAULT_MONITOR@` | Linux audio source |
-| `--microphone` | empty | Optional second Linux input source |
-| `--monitor-stream` | `-1` | Linux sink-input index to isolate meeting playback |
-| `--output` | empty | Required Linux TXT path, appended and flushed |
-| `--max-segment-duration` | `15.0` | Maximum Linux segment before overlapping cut; at most 30 s |
-| `--silence-duration` | `0.6` | Pause needed to confirm speech |
-| `--silence-threshold` | `0.002` | RMS pause threshold |
-| `--overlap-duration` | `1.0` | Context retained at a forced cut |
-| `--queue-seconds` | `30.0` | Bounded queued audio per source; overflow is an explicit error |
-| `--no-preview` | off | Lower GPU usage; only show confirmed segments |
-| `--no-finalize` | off | Skip full-recording final pass |
-| `--record-audio` | off | Retain source WAVs beside the transcript |
-| `--process` | empty | Windows-only application capture by process name |
-
-Source names and monitor stream/sink relationships are validated before loading a model. Capture properties disable PipeWire fallback and reconnection to another source; the runtime checks the capture route every second and fails on mismatches or stalled PCM. Normal Linux sources retry briefly after EOF only while the same source exists. An isolated meeting stream that
-ends fails explicitly: find its new index and restart; capture never broadens to
-all system audio automatically. Capture errors are recorded and cause a failing
-exit status. The available audio may still receive a final transcription. Longer context does not guarantee that the final pass will be more accurate than every live segment.
+- Muestra `[Parcial]` en consola y escribe en el TXT solo los segmentos confirmados.
+- Al detenerlo con Ctrl+C, vacía la cola, cierra la frase y genera `reunion.final.txt` con una pasada sobre el audio completo (mejor contexto). Los WAV temporales se borran salvo con `--record-audio`.
+- **Linux:** PipeWire/PulseAudio (`parec`). `--monitor-stream` aísla una sola aplicación y, si esa app desaparece, la captura falla en lugar de pasar a todo el audio del sistema.
+- **Windows:** WASAPI loopback del dispositivo de salida (todo el audio del sistema), más el micrófono opcional.
+- **macOS:** captura del micrófono; para el audio del sistema se necesita un dispositivo virtual como BlackHole (`--source BlackHole`).
 
 ---
 
-### 5. `audit` — Audit an Existing Channel Output Folder
+## Cookies de YouTube
 
-Compares the `video_index.csv` against actual transcript files on disk and reports:
-- Videos indexed but missing a transcript file.
-- Transcript files on disk not in the index (orphans).
-- Duplicate transcript IDs.
+Solo hacen falta para videos con restricción de edad, solo para miembros o privados propios.
 
 ```bash
-transcriptex audit "output/My Channel"
+transcriptex cookies            # menú: exporta las cookies de tu navegador con yt-dlp
+transcriptex cookies --status
+transcriptex cookies --remove
 ```
 
-#### Options
+Las cookies se guardan en la carpeta de configuración del usuario y se usan automáticamente en `run`, `scan` y `transcribe`, o se pasan a mano con `--cookies cookies.txt`. Para analizar TikTok nunca se usan cookies.
 
-| Flag | Default | Description |
-|---|---|---|
-| `--max-rows` | `10` | Max missing rows to print in the console summary |
-| `--no-write-files` | — | Skip writing audit files to `_meta` |
-| `--rename-legacy` | — | Rename old `VIDEOID.txt` files to `Title [VIDEOID].txt` |
+---
 
-#### Audit output files (written to `_meta/`)
+## Uso desde Claude y Codex
 
-| File | Contents |
+- **Claude Code:** el agente `tiktok-analyst` (`~/.claude/agents/tiktok-analyst.md`) y la skill `transcriptex` (`~/.claude/skills/transcriptex/SKILL.md`) hacen que cualquier sesión de Claude, al recibir un link de TikTok, ejecute `transcriptex tiktok … --json`, lea `RESUMEN.md`/`analisis.json`, mire la hoja de contacto y devuelva el análisis. Las fuentes están en [`integrations/claude/`](integrations/claude/); para instalarlas:
+
+  ```bash
+  mkdir -p ~/.claude/agents ~/.claude/skills/transcriptex
+  cp integrations/claude/agents/tiktok-analyst.md ~/.claude/agents/
+  cp integrations/claude/skills/transcriptex/SKILL.md ~/.claude/skills/transcriptex/
+  ```
+
+- **Codex:** la skill está en [`integrations/codex/transcriptex/`](integrations/codex/transcriptex/):
+
+  ```bash
+  mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills/transcriptex"
+  cp -R integrations/codex/transcriptex/. "${CODEX_HOME:-$HOME/.codex}/skills/transcriptex/"
+  ```
+
+---
+
+## Automatización: `--json` y códigos de salida
+
+Todos los comandos de reporte (`run`, `audit`, `search`, `asr`, `scan`, `transcribe`, `tiktok`, `setup`) aceptan:
+
+- `--json`: stdout lleva **un único** documento JSON `{"command", "success", "exit_code", "report"}`, o `{"command", "success": false, "exit_code", "error", "error_type"}` si hay error. El progreso y los diagnósticos van a stderr.
+- `--quiet`: sin resumen final.
+
+| Código | Significado |
 |---|---|
-| `audit_report.json` | Full audit summary in JSON |
-| `missing_transcripts.csv` | Videos indexed without a transcript file |
-| `orphan_transcripts.csv` | Transcript files not in the index |
-| `duplicate_transcripts.csv` | Videos with multiple transcript files found |
+| 0 | Todo OK |
+| 1 | Error fatal (argumentos, archivos, red) |
+| 2 | Terminó con avisos (algún ítem falló, sin coincidencias, pendientes) |
+| 130 | Interrumpido con Ctrl+C |
 
 ---
 
-### 6. `search` — Search Transcripts
+## Versiones, datos y diagnóstico
 
-Search by keyword, phrase, regex, video ID, title, or playlist. Results are printed to the console and optionally exported.
-
-```bash
-transcriptex search "output/My Channel" "search query"
-```
-
-#### Options
-
-| Flag | Default | Description |
-|---|---|---|
-| `--fields` | `title,playlist,video_id,transcript` | Fields to search across |
-| `--status` | *(all)* | Filter by status: `ok,existing,no_subtitles,no_text,failed` |
-| `--top` | `25` | Maximum results to display |
-| `--match-all` | — | All query tokens must match (AND logic) |
-| `--regex` | — | Treat query as a regular expression |
-| `--case-sensitive` | — | Case-sensitive search |
-| `--snippet-len` | `140` | Character length of transcript match snippets |
-| `--save-csv` | — | Write top results CSV to `_meta/` |
-| `--export-dir` | — | Directory to copy matched transcript files |
-| `--export-top N` | `0` | Export top N results |
-| `--export-all` | — | Export all shown results |
-| `--export-ids` | — | Export specific video IDs (comma-separated) |
-| `--export-indices` | — | Export by result index shown in console (1-based) |
-| `--zip` | — | Create a ZIP archive of exported files |
-
-#### Examples
-
-```bash
-# Simple keyword search
-transcriptex search "output/My Channel" "inteligencia artificial"
-
-# Search only in title and transcript, require all words
-transcriptex search "output/My Channel" "reforma energética" \
-  --fields title,transcript \
-  --match-all \
-  --top 30
-
-# Export top 10 matches to a folder
-transcriptex search "output/My Channel" "cervantes" \
-  --export-top 10 \
-  --export-dir ./results
-
-# Export specific result indices and ZIP them
-transcriptex search "output/My Channel" "quijote" \
-  --top 20 \
-  --export-indices 1,3,7 \
-  --zip
-```
+- `transcriptex --version` muestra la versión del binario. `transcriptex doctor` muestra además el backend de GPU compilado, la versión de whisper.cpp, las herramientas gestionadas (con versión, origen y fecha de instalación) y los modelos presentes.
+- **Carpeta de datos** (modelos y herramientas): `~/.local/share/transcriptex` en Linux, `~/Library/Application Support/com.nyro.transcriptex` en macOS y `%APPDATA%\nyro\transcriptex\data` en Windows. Con `TRANSCRIPTEX_HOME=/ruta` se usa otra carpeta, útil para instalaciones portátiles o servidores.
+- **yt-dlp** se usa como binario oficial autónomo, verificado con SHA-256, y se renueva solo cuando tiene más de 10 días (YouTube y TikTok cambian seguido). `transcriptex setup --update` lo fuerza. Con `TRANSCRIPTEX_SYSTEM_TOOLS=1` se prefiere el del PATH.
+- **ffmpeg:** se usa el del sistema si existe; si no, se descarga una compilación estática. **Deno** solo se descarga si no hay Node, Deno ni Bun (lo pide yt-dlp para YouTube).
+- Rutas explícitas: `TRANSCRIPTEX_YTDLP`, `TRANSCRIPTEX_FFMPEG`, `TRANSCRIPTEX_FFPROBE`, `TRANSCRIPTEX_DENO`.
 
 ---
 
-## Output Layout
+## Compilar desde el código
 
-```
-output/
-  Channel_Name/
-    Playlist_A [PLxxxx]/
-      Video title [VIDEOID].txt
-      Another video [VIDEOID].txt
-    Playlist_B [PLyyyy]/
-      Video title [VIDEOID].txt
-    Sin_Playlist/
-      Video without playlist [VIDEOID].txt
-    _meta/
-      playlists.csv          ← All playlists with folder paths
-      video_index.csv        ← All videos with status, language, path
-      run_report.json        ← Summary of the last `run` execution
-      audit_report.json      ← Summary of last `audit` execution
-      missing_transcripts.csv
-      orphan_transcripts.csv
-      duplicate_transcripts.csv
+Requisitos: Rust 1.85+, CMake y un compilador C++ (whisper.cpp se compila dentro).
+
+```bash
+cargo install --git https://github.com/marcksdbgg/transcriptex                    # CPU (Metal en macOS)
+cargo install --git https://github.com/marcksdbgg/transcriptex --features cuda    # NVIDIA (requiere CUDA toolkit)
+cargo install --git https://github.com/marcksdbgg/transcriptex --features vulkan  # cualquier GPU (requiere Vulkan SDK)
 ```
 
-Each `.txt` transcript file includes a metadata header:
+Desarrollo:
+
+```bash
+cargo test                       # 100+ pruebas sin red ni modelos
+cargo build --release --features cuda
+scripts/gen-cli-docs.sh          # regenera docs/cli.md
+```
+
+Las versiones se publican con un tag `vX.Y.Z`; [`.github/workflows/release.yml`](.github/workflows/release.yml) compila las variantes para Linux (x86_64/aarch64), Windows y macOS (arm64/x86_64), y publica los archivos con `SHA256SUMS` y los instaladores.
+
+---
+
+## Arquitectura
 
 ```
-Title: Video Title
-Video ID: xxxxxxxxxxx
-Video URL: https://www.youtube.com/watch?v=xxxxxxxxxxx
-Channel: Channel Name
-Subtitle language: es
-Subtitle source: auto   ← "auto", "manual", or "asr"
-Generated at: 2026-02-24T10:00:00+00:00
-
------
-
-[transcript text...]
+src/
+├── main.rs            CLI (clap), compatibilidad de argumentos y despacho
+├── report.rs          contrato --json/--quiet, errores tipados, códigos de salida
+├── asr.rs             whisper.cpp (whisper-rs): GPU→CPU, VAD Silero, tiempos por palabra
+├── audio.rs           decodificación a 16 kHz mono (ffmpeg para MP4/AAC, Symphonia para WAV/MP3/FLAC/OGG)
+├── models.rs          descarga de modelos Whisper (ggml), VAD y OCR
+├── tools.rs           yt-dlp / ffmpeg / Deno gestionados con manifest de versiones
+├── ytdlp.rs           envoltura de yt-dlp y clasificación de errores
+├── subtitles.rs       parsers VTT/SRT/JSON3/TTML y elección de pista
+├── youtube.rs, urls.rs, fsutil.rs, index.rs    cliente YouTube, URLs, nombres de archivo, video_index.csv
+├── cmd_*.rs           run, asr, audit, search, scan, cookies, transcribe, doctor/setup
+├── realtime/          live_decoder (decodificación por pausas), session, linux (parec), cpal_backend (Windows/macOS)
+└── tiktok/            client (página, comentarios, perfil), keyframes (cuadros + OCR + hoja de contacto), analysis (árbol, resumen, Markdown)
 ```
 
 ---
 
-## Notes & Tips
+## Versión Python anterior
 
-- **No API key required.** The tool uses `yt-dlp` to extract metadata and subtitle URLs anonymously.
-- **The `run` command never downloads audio.** Only subtitle track bytes are fetched. Use `asr` or `transcribe` for audio-based transcription.
-- **ffmpeg remains useful** for the channel `asr` extraction pipeline and conversion. Single-file ASR uses PyAV; caption retrieval needs neither GPU nor audio extraction.
-- **ASR is resumable.** Re-running `transcriptex asr` continues from `_meta/video_index.csv` and skips transcript files that already exist on disk.
-- **Private videos need auth.** Rows marked `failed` usually need `--include-failed` plus `--cookies` or browser-exported cookies.
-- **CUDA fallback:** If CUDA is unavailable, `ASREngine` automatically switches to `cpu` with `int8` quantization.
-- **Windows environments:** Set `HF_HUB_DISABLE_SYMLINKS=1` (already applied in `asr.py`) to avoid permission errors when downloading Whisper model weights as a non-admin user.
-- **Restricted videos** (private, members-only, region-blocked) will fail gracefully and be logged in `video_index.csv`.
-- **Incremental runs:** Re-running `transcriptex run` skips videos that already have a transcript file. Use `--force` to regenerate all.
-- **Realtime supports Linux and Windows.** macOS capture is not implemented.
+La implementación original en Python (0.1) sigue en `transcriptex/` y `tests/` como referencia mientras dure la transición, y no se instala con el binario. Sus problemas conocidos, resueltos en 1.x, eran:
 
-## Linux realtime (PulseAudio / PipeWire)
+- faster-whisper 1.2 es incompatible con PyAV 16 (`metadata_errors`).
+- Las librerías CUDA instaladas con pip no se cargaban en Linux.
+- La autoinstalación fallaba en entornos creados con `uv`, que no traen pip.
 
-`transcriptex realtime` supports Linux through `parec` and `pactl`, without WASAPI dependencies. Use `--list-devices` to list sources and `pactl list sink-inputs` to identify the active meeting stream.
-
-```bash
-transcriptex realtime --model large-v3-turbo --language es --chunk-duration 3 --source HEADSET.monitor --monitor-stream MEET_INDEX --microphone MICROPHONE_SOURCE --output meeting.txt
-```
-
-Replace the source names and numeric stream index with current values. `--microphone` is optional; `--monitor-stream` isolates the chosen playback stream. Without a stream index, the selected source contains all its playback audio. `--process` remains a Windows-only option. Text is appended as UTF-8 and flushed after each segment; timestamps mark recognized segment starts and labels identify audio sources, not individual speakers. Ctrl+C stops capture, drains pending frames and generates a final full-recording transcript by default; the last capture frame can be incomplete. If the meeting recreates its audio stream, stop and select the new sink-input index. Use `--record-audio` if you also want to retain source audio for later correction.
+Si todavía la usas: `pip install -e .` (ya fija `av<16`).

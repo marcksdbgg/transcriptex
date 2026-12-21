@@ -47,6 +47,7 @@ TRANSCRIBE_COMMAND = "transcribe"
 REALTIME_COMMAND = "realtime"
 SCAN_COMMAND = "scan"
 COOKIES_COMMAND = "cookies"
+TIKTOK_COMMAND = "tiktok"
 
 KNOWN_SUBCOMMANDS = {
     RUN_COMMAND,
@@ -57,6 +58,7 @@ KNOWN_SUBCOMMANDS = {
     REALTIME_COMMAND,
     SCAN_COMMAND,
     COOKIES_COMMAND,
+    TIKTOK_COMMAND,
 }
 
 # Subcommands that produce a structured report and accept --json / --quiet.
@@ -67,6 +69,7 @@ REPORTING_SUBCOMMANDS = {
     ASR_COMMAND,
     SCAN_COMMAND,
     TRANSCRIBE_COMMAND,
+    TIKTOK_COMMAND,
 }
 
 EXIT_OK = 0
@@ -689,6 +692,48 @@ def build_parser() -> argparse.ArgumentParser:
         help="Disable silence filtering and batching for file ASR.")
     _add_report_flags(transcribe_parser)
 
+    # --- tiktok --------------------------------------------------------------
+    tiktok_parser = subparsers.add_parser(
+        TIKTOK_COMMAND,
+        help="Análisis completo de links de TikTok: metadatos, transcripción, cuadros con OCR y comentarios.",
+        description=(
+            "Analiza videos, carruseles de fotos o perfiles de TikTok sin navegador ni login. "
+            "Por cada video crea una carpeta con metadata.json, transcripcion.(txt|srt|json), "
+            "frames/ (cuadros clave + contact_sheet.jpg + OCR), comentarios.(json|md) en árbol "
+            "cronológico, analisis.json y RESUMEN.md. Un link de perfil analiza sus videos más vistos."
+        ),
+        epilog=(
+            "Examples:\n"
+            "  transcriptex tiktok https://www.tiktok.com/@cuenta/video/123 -o ./tiktok\n"
+            "  transcriptex tiktok URL1 URL2 --json\n"
+            "  transcriptex tiktok https://www.tiktok.com/@cuenta --top 5 --scan 40\n"
+            "  transcriptex https://www.tiktok.com/@cuenta/video/123   (atajo)\n\n"
+            "Exit codes:\n  0  todo OK\n  1  error fatal\n  2  algún link falló"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    tiktok_parser.add_argument("inputs", nargs="+", help="Links de TikTok: video, foto/carrusel, perfil o link corto.")
+    tiktok_parser.add_argument("-o", "--output", default="output/tiktok",
+        help="Carpeta raíz de salida (default: output/tiktok). Se crea @cuenta/AAAA-MM-DD_id/ por video.")
+    tiktok_parser.add_argument("--max-frames", type=int, default=12, help="Máximo de cuadros clave por video (default: 12).")
+    tiktok_parser.add_argument("--sample-fps", type=float, default=2.0, help="Muestras por segundo para buscar cuadros (default: 2).")
+    tiktok_parser.add_argument("--top", type=int, default=5, help="Perfiles: cuántos videos más vistos analizar (default: 5).")
+    tiktok_parser.add_argument("--scan", type=int, default=30, help="Perfiles: cuántos videos recientes revisar para elegir los más vistos (default: 30).")
+    tiktok_parser.add_argument("--max-comments", type=int, default=0, help="Límite de comentarios de primer nivel (0 = todos).")
+    tiktok_parser.add_argument("--no-replies", action="store_true", help="No bajar las respuestas de los comentarios.")
+    tiktok_parser.add_argument("--no-comments", action="store_true", help="Omitir comentarios.")
+    tiktok_parser.add_argument("--no-frames", action="store_true", help="Omitir cuadros clave y OCR.")
+    tiktok_parser.add_argument("--no-transcribe", action="store_true", help="Omitir la transcripción.")
+    tiktok_parser.add_argument("--keep-video", action="store_true", help="Guardar el video descargado en la carpeta.")
+    tiktok_parser.add_argument("--language", default="es", help="Idioma del audio para Whisper (default: es; vacío = autodetectar).")
+    tiktok_parser.add_argument("--model", default="large-v3-turbo", help="Modelo Whisper (default: large-v3-turbo).")
+    tiktok_parser.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"], help="Dispositivo de inferencia.")
+    tiktok_parser.add_argument("--compute-type", default="auto", help="Cuantización (default: auto).")
+    tiktok_parser.add_argument("--beam-size", type=int, default=1, help="Beam search (default: 1).")
+    tiktok_parser.add_argument("--batch-size", type=int, default=0, help="Lote ASR: 0 = 8 en CUDA / 1 en CPU.")
+    tiktok_parser.add_argument("--verbose", action="store_true", help="Salida detallada.")
+    _add_report_flags(tiktok_parser)
+
     # --- realtime ----------------------------------------------------------
     realtime_parser = subparsers.add_parser(
         REALTIME_COMMAND,
@@ -1196,6 +1241,44 @@ def _run_cookies(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _run_tiktok(args: argparse.Namespace) -> int:
+    from transcriptex.tiktok_analysis import TikTokConfig, run_tiktok
+
+    if args.max_frames < 1:
+        raise ValueError("--max-frames must be at least 1")
+    config = TikTokConfig(
+        output_dir=Path(args.output).resolve(), max_frames=args.max_frames, sample_fps=args.sample_fps,
+        transcribe=not args.no_transcribe, frames=not args.no_frames, comments=not args.no_comments,
+        replies=not args.no_replies, max_comments=max(0, args.max_comments), language=args.language,
+        model=args.model, device=args.device, compute_type=args.compute_type,
+        beam_size=max(1, args.beam_size), batch_size=max(0, args.batch_size), keep_video=args.keep_video,
+        verbose=bool(args.verbose), quiet=bool(getattr(args, "quiet", False)),
+        top=max(1, args.top), scan=max(1, args.scan),
+    )
+    inputs = list(dict.fromkeys(args.inputs))
+    report = run_tiktok(inputs, config)
+    if not report["results"]:
+        exit_code = EXIT_FATAL
+    elif report["failed"] == len(report["results"]):
+        exit_code = EXIT_FATAL
+    elif report["failed"]:
+        exit_code = EXIT_WARNINGS
+    else:
+        exit_code = EXIT_OK
+
+    def human() -> None:
+        print("")
+        for item in report["results"]:
+            if item.get("success"):
+                print(f"  OK  @{item['author']} {item['id']} → {item['summary_md']}")
+            else:
+                print(f"  ERR {item.get('input_url')}: {item.get('error')}")
+        if report.get("index"):
+            print(f"  Índice: {report['index']}")
+
+    return _emit_report(args, command=TIKTOK_COMMAND, report=report, human_formatter=human, exit_code=exit_code)
+
+
 # Populate dispatch table at module import.
 _DISPATCH.update({
     RUN_COMMAND: _run_export,
@@ -1206,6 +1289,7 @@ _DISPATCH.update({
     REALTIME_COMMAND: _run_realtime,
     SCAN_COMMAND: _run_scan,
     COOKIES_COMMAND: _run_cookies,
+    TIKTOK_COMMAND: _run_tiktok,
 })
 
 
@@ -1305,4 +1389,7 @@ def _normalize_argv_for_backward_compat(argv: list[str]) -> list[str]:
         return argv
     if first.startswith("-"):
         return argv
+    from transcriptex.tiktok_client import is_tiktok_url
+    if is_tiktok_url(first):
+        return [TIKTOK_COMMAND, *argv]
     return [RUN_COMMAND, *argv]

@@ -16,8 +16,16 @@ dependencies = [
 [project.optional-dependencies]
 asr = [
   "faster-whisper>=1.2.1",
+  # faster-whisper 1.2.x pasa metadata_errors a av.open(), eliminado en PyAV 16.
+  "av>=11,<16",
   "pyaudiowpatch>=0.2.12; sys_platform == 'win32'",
   "numpy>=1.24.0",
+]
+
+tiktok = [
+  "numpy>=1.24.0",
+  "Pillow>=10.0",
+  "rapidocr-onnxruntime>=1.3",
 ]
 
 [project.scripts]
