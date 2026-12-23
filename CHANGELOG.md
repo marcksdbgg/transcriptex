@@ -1,5 +1,23 @@
 # Cambios
 
+## 1.1.0 — 2026-12-22
+
+### Nuevo
+- **`video`:** análisis completo de cualquier link compatible con yt-dlp (YouTube, Shorts, playlists, Instagram, X, …). Entrega `metadata.json`, `transcripcion.txt/.srt/.vtt/.json`, `texto.txt`, miniatura, cuadros clave con OCR y hoja de contacto, comentarios en árbol, `RESUMEN.md`, `analisis.json` e `indice.md`.
+  - Subtítulos primero y ASR local si no hay (`--source`).
+  - Cuadros automáticos en videos de hasta 15 min (`--frames`), con frecuencia de muestreo adaptativa.
+  - Comentarios (`--max-comments`) y playlists (`--limit`).
+  - `--save-media` para guardar el audio o el video.
+- **Enrutamiento automático:** `transcriptex <link o archivo>` elige `tiktok`, `run` (canales de YouTube), `video` (cualquier otro link) o `transcribe` (archivos locales).
+- **`config`** (`init`, `show`, `keys`, `get`, `set`, `unset`, `path`) y variables `TRANSCRIPTEX_*` para idioma, modelo, dispositivo, carpetas de salida, cookies, cuadros y comentarios. Precedencia: flag > variable > `config.toml` > defecto.
+- **Documentación por herramienta** en `docs/`: inicio, enlaces, video, tiktok, transcribe, canales de YouTube, realtime, configuración, agentes.
+- Agente de Claude `media-analyst` para cualquier link de video; skill de Claude y de Codex reescritas.
+
+### Corregido
+- Los subtítulos automáticos «rodantes» de YouTube ya no repiten cada línea (afecta a `transcribe` y `video`).
+- `asr --device auto` (y la variable `TRANSCRIPTEX_DEVICE=auto`) ya no falla.
+- Se quitó la licencia MIT del `Cargo.toml`, que se había puesto sin decisión del autor; el crate queda `publish = false`.
+
 ## 1.0.1 — 2026-12-21
 
 - **Corrección importante:** los binarios de 1.0.0 se compilaron con `-march=native` en los runners de GitHub, y en CPUs sin AVX-512 (por ejemplo AMD Ryzen 5000) terminaban con «instrucción ilegal» al transcribir.

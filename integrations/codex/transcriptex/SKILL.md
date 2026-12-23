@@ -1,64 +1,46 @@
 ---
 name: transcriptex
-description: Transcribir audio/video local, links de YouTube o TikTok, exportar canales de YouTube, buscar en transcripciones, capturar reuniones en vivo y analizar TikTok (metadatos, transcripción, cuadros con OCR, comentarios en árbol) con la herramienta local transcriptex. Úsala para cualquier tarea de voz a texto o análisis de TikTok en esta máquina.
+description: Transcribir y analizar videos y audio con la herramienta local transcriptex. Sirve para cualquier link (YouTube, Shorts, playlists, TikTok, Instagram, X…) o archivo local, canales completos de YouTube, búsqueda en transcripciones y reuniones en vivo. Entrega una carpeta con metadatos, transcripción TXT/SRT/VTT/JSON, cuadros con OCR, comentarios en árbol y RESUMEN.md. Úsala para cualquier tarea de voz a texto, para «analiza este video/link» o para «qué dicen los comentarios».
 ---
 
 # transcriptex
 
-Binario autónomo en Rust (`command -v transcriptex`; `transcriptex --version` debe dar 1.x).
-Descarga solo sus modelos y herramientas (yt-dlp, ffmpeg) y registra sus versiones en `transcriptex doctor`.
-No usa Python ni APIs en la nube, y no inicia sesión en nada.
+Binario local (`command -v transcriptex`; `transcriptex --version` ≥ 1.1). Descarga solo sus modelos y herramientas. No usa Python ni APIs en la nube, y no inicia sesión. Documentación: <https://github.com/marcksdbgg/transcriptex/tree/main/docs>.
 
-## TikTok (cualquier link de tiktok.com / vm.tiktok.com)
+## Elegir el comando
 
-Ejecuta (todos los links en una llamada):
+| Entrada / pedido | Comando |
+|---|---|
+| Cualquier link o archivo (sin preferencia) | `transcriptex "<link|archivo>" --json` (elige solo) |
+| Link de TikTok (video, foto, perfil, vm.tiktok.com) | `transcriptex tiktok LINK… -o DIR --json`, y responde con números, autor, qué muestra, qué dice, comentarios y hallazgos |
+| Video de YouTube, Short, playlist u otro sitio | `transcriptex video LINK… -o DIR --json`, y responde con resumen con tiempos, pantalla, comentarios y datos detectados |
+| Solo el texto de un archivo o URL | `transcriptex transcribe ENTRADA… --format txt|srt|vtt|json --json` |
+| Canal completo de YouTube | `transcriptex run URL -o DIR --json`, luego `transcriptex asr DIR/<Canal> --json` |
+| Buscar en un canal descargado | `transcriptex search DIR/<Canal> "consulta" --json` |
+| Reunión en vivo (con autorización) | `transcriptex realtime --language es --output OUT/reunion.txt` |
 
-```bash
-transcriptex tiktok "LINK" [más links o un perfil] -o OUTPUT_DIR --json
-```
+Pasa todos los links en **una** llamada (el modelo se carga una vez). Si el usuario no da carpeta, usa la configurada (`transcriptex config show`) o `-o ~/transcriptex/...`.
 
-Por video se crea `OUTPUT_DIR/@cuenta/AAAA-MM-DD_id/` con:
-- `RESUMEN.md` y `analisis.json`;
-- `metadata.json`;
-- `transcripcion.txt|srt|json`;
-- `frames/` (cuadros + `contact_sheet.jpg`) y `frames.json` (OCR);
-- `comentarios.json|md` (árbol cronológico con resumen de intención y preguntas sin respuesta del creador).
+## Leer el resultado
 
-Lee `RESUMEN.md` y mira `contact_sheet.jpg`. Perfil: `--top N --scan M`.
-Responde por video: números, autor (seguidores, bio, WhatsApp/RUC), qué muestra (precios en pantalla con su
-segundo), qué dice, comentarios (categorías y preguntas sin respuesta del creador) y hallazgos accionables.
-No inventes datos: el enlace de la bio y los comentarios ocultos no son obtenibles sin navegador.
+- Con `--json`, stdout trae un solo JSON: `{"command","success","exit_code","report"}`. Códigos de salida: 0 OK, 2 alguno falló, 1 error.
+- `video`/`tiktok` → `report.results[]`, con `output_dir`, `summary_md`, `analysis_json`, `plain_text`/`transcript_txt` (video), `transcript_source`, `stats`, `frames`, `comments_fetched`, `detected`, `warnings`.
+- Lee `RESUMEN.md` primero y mira `frames/contact_sheet.jpg` para describir lo que se ve. El OCR puede equivocarse; contrástalo con la imagen.
+- Texto completo: `texto.txt` (prosa) o `transcripcion.txt` (`[MM:SS.s]` por frase). Comentarios: `comentarios.md` (árbol) o `comentarios.json`.
+- `transcribe` → `report.output_file` (o `report.results[].output_file` con varias entradas).
 
-## Transcribir
+## Opciones frecuentes
 
-```bash
-transcriptex transcribe "INPUT" [más inputs] --language es --format json --json -o OUTPUT_DIR
-```
+- `--language es`: fija el idioma (más preciso).
+- `--source auto|subtitles|asr|none` (video/transcribe): subtítulos primero o Whisper local.
+- `--frames auto|on|off`, `--max-frames N`, `--max-comments N` (video; 0 = sin comentarios), `--limit N` (playlists), `--save-media audio|video`.
+- TikTok: `--top N --scan M` para perfiles; `--no-comments`, `--no-frames`, `--no-transcribe`.
+- Persistir valores por defecto: `transcriptex config set language es` y `transcriptex config set video_output ~/…`.
 
-- `--json` imprime un reporte; el texto queda en `report.output_file` (o en `report.results[].output_file` si hay varios inputs).
-- Las URLs usan primero los subtítulos existentes (`--source auto`). `--source asr` fuerza el reconocimiento local; `--source subtitles` nunca descarga audio.
-- Revisa el código de salida y `success`. Con varios inputs, exit 2 significa que al menos uno falló.
+## Reglas
 
-## YouTube
-
-- `run URL --json -o DIR`: subtítulos de todo un canal.
-- `asr DIR --json`: ASR para los videos sin subtítulos.
-- `scan DIR --no-interactive --json`, `audit DIR --json`, `search DIR "consulta" --json`.
-
-Respeta el alcance pedido: no descargues un canal entero por un solo link.
-
-## Reuniones en vivo (con autorización)
-
-```bash
-transcriptex realtime --list-devices
-transcriptex realtime --language es --output OUT/reunion.txt
-```
-
-- Detén con Ctrl+C (SIGINT) y espera a que termine: genera `reunion.final.txt` con una pasada sobre el audio completo.
-- En Linux, `--monitor-stream N` aísla una sola aplicación.
-
-## Problemas
-
-- Fallos de descarga: `transcriptex setup --update` actualiza yt-dlp.
-- `transcriptex doctor --json` muestra la GPU compilada (cuda/vulkan/metal/cpu), las herramientas y los modelos.
+- No inventes datos que no estén en los archivos. El enlace de la bio de TikTok y los comentarios ocultos no son obtenibles.
+- Respeta el alcance: un video va con `video`, no descargues un canal entero.
+- Si yt-dlp falla al extraer, ejecuta `transcriptex setup --update` y reintenta una vez. Si un sitio pide sesión, informa que hacen falta cookies.
 - No ejecutes `transcriptex cookies` sin que el usuario lo pida.
+- Diagnóstico: `transcriptex doctor --json`.

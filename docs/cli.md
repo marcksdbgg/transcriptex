@@ -1,6 +1,6 @@
 # Referencia de la CLI
 
-Generada con `transcriptex <comando> --help` (transcriptex 1.0.0). Para regenerarla: `scripts/gen-cli-docs.sh`.
+Generada con `transcriptex <comando> --help` (transcriptex 1.1.0). Para regenerarla: `scripts/gen-cli-docs.sh`.
 
 ## transcriptex
 
@@ -25,6 +25,10 @@ Commands:
   scan        Cross-reference a channel's videos with transcripts on disk.
   cookies     Set up or manage YouTube cookies for authenticated downloads.
   tiktok      Full TikTok analysis: metadata, transcript, OCR keyframes and threaded comments.
+  video       Full analysis of any video link (YouTube, Shorts, playlists, Instagram, X, Vimeo…):
+              metadata, transcript, OCR keyframes, comments.
+  config      Show or edit persistent defaults (config.toml): language, model, device, output
+              folders…
   doctor      Show versions of the binary, managed tools, models and the compiled GPU backend.
   setup       Download yt-dlp, ffmpeg, the Whisper model, VAD and OCR models ahead of time.
 
@@ -52,8 +56,14 @@ Subcommands:
   realtime    Live transcription of system audio / microphone.
   cookies     Set up or manage YouTube cookies for authenticated downloads.
   tiktok      Full TikTok analysis: metadata, transcript, OCR keyframes, comments.
+  video       Full analysis of any video link (YouTube, Shorts, playlists, Instagram, X…).
+  config      Persistent defaults (language, model, device, output folders).
   doctor      Show versions of the binary, tools, models and GPU backend.
   setup       Download tools and the default model ahead of time.
+
+Configuration (flag > TRANSCRIPTEX_* env var > config.toml > default):
+  transcriptex config init | show | keys | set KEY VALUE
+  TRANSCRIPTEX_LANGUAGE / _MODEL / _DEVICE / _VIDEO_OUTPUT / _TIKTOK_OUTPUT / _RUN_OUTPUT ...
 
 Environment variables:
   TRANSCRIPTEX_HOME          Data folder for models and tools (portable installs).
@@ -68,6 +78,80 @@ Exit codes (consistent across every subcommand):
 See README.md for the full command reference and architecture overview.
 ```
 
+## transcriptex video
+
+```text
+Full analysis of any video link (YouTube, Shorts, playlists, Instagram, X, Vimeo…): metadata,
+transcript, OCR keyframes, comments.
+
+Usage: transcriptex video [OPTIONS] <INPUTS>...
+
+Arguments:
+  <INPUTS>...  Links de video o de playlist (cualquier sitio compatible con yt-dlp)
+
+Options:
+  -o, --output <OUTPUT>                Carpeta raíz de salida. Se crea
+                                       <sitio>/<autor>/AAAA-MM-DD_id/ por video [env:
+                                       TRANSCRIPTEX_VIDEO_OUTPUT=] [default: output/videos]
+      --source <SOURCE>                Fuente de la transcripción: auto (subtítulos si hay, si no
+                                       ASR), subtitles (nunca ASR), asr (siempre local), none
+                                       [default: auto] [possible values: auto, subtitles, asr, none]
+      --language <LANGUAGE>            Idioma del audio / subtítulos preferidos (vacío =
+                                       autodetectar; subtítulos: es,en) [env:
+                                       TRANSCRIPTEX_LANGUAGE=] [default: ""]
+      --lang-priority <LANG_PRIORITY>  Preferencia de idiomas de subtítulos, separados por coma
+                                       (default: --language o es,en) [default: ""]
+      --frames <FRAMES>                Cuadros clave con OCR: auto (videos de hasta 15 min), on, off
+                                       [env: TRANSCRIPTEX_VIDEO_FRAMES=] [default: auto] [possible
+                                       values: auto, on, off]
+      --max-frames <MAX_FRAMES>        Máximo de cuadros clave por video [env:
+                                       TRANSCRIPTEX_MAX_FRAMES=] [default: 12]
+      --max-comments <MAX_COMMENTS>    Máximo de comentarios (incluye respuestas); 0 = no bajar
+                                       comentarios [env: TRANSCRIPTEX_VIDEO_MAX_COMMENTS=] [default:
+                                       500]
+      --limit <LIMIT>                  Playlists: máximo de videos a analizar (0 = todos) [default:
+                                       0]
+      --save-media <SAVE_MEDIA>        Guardar el medio descargado en la carpeta: none, audio o
+                                       video [default: none] [possible values: none, audio, video]
+      --model <MODEL>                  Modelo Whisper [env: TRANSCRIPTEX_MODEL=] [default:
+                                       large-v3-turbo]
+      --device <DEVICE>                Dispositivo de inferencia [env: TRANSCRIPTEX_DEVICE=]
+                                       [default: auto] [possible values: auto, cuda, cpu]
+      --beam-size <BEAM_SIZE>          Beam search [env: TRANSCRIPTEX_BEAM_SIZE=] [default: 1]
+      --no-vad                         Desactivar el filtro de silencios (VAD)
+      --cookies <COOKIES>              cookies.txt (YouTube con restricción de edad/miembros).
+                                       Default: las guardadas con `transcriptex cookies` [env:
+                                       TRANSCRIPTEX_COOKIES=] [default: ""]
+      --verbose                        Salida detallada (incluye logs de yt-dlp)
+      --quiet                          Suppress the human-readable summary printed at the end.
+                                       Diagnostics go to stderr with --json; stdout contains only
+                                       the JSON report
+      --json                           Print a machine-readable JSON report to stdout instead of the
+                                       human-readable summary. Exit codes remain identical. Useful
+                                       for piping into jq, scripts, or AI agents
+  -h, --help                           Print help
+
+Examples:
+  transcriptex video "https://www.youtube.com/watch?v=ID"
+  transcriptex video "https://youtu.be/ID" "https://www.youtube.com/shorts/ID" --json
+  transcriptex video "https://www.youtube.com/playlist?list=PL..." --limit 10
+  transcriptex video URL --source asr --language es          # ignora subtítulos, transcribe
+  localmente
+  transcriptex video URL --frames on --max-frames 20 --max-comments 2000
+  transcriptex video URL --save-media audio                   # guarda también el audio (o video)
+  transcriptex "https://www.youtube.com/watch?v=ID"          # atajo: cualquier link de video basta
+
+Salida por video: <output>/<sitio>/<autor>/AAAA-MM-DD_id/ con RESUMEN.md, analisis.json,
+metadata.json, transcripcion.(txt|srt|vtt|json), texto.txt, miniatura.jpg, frames/, frames.json,
+comentarios.json y comentarios.md. Además <output>/indice.md con todos los videos analizados.
+TikTok tiene su comando propio (`tiktok`); canales completos de YouTube, `run`.
+
+Exit codes:
+  0  todos los videos analizados
+  1  error fatal (o todos fallaron)
+  2  alguno falló
+```
+
 ## transcriptex tiktok
 
 ```text
@@ -80,8 +164,10 @@ Arguments:
 
 Options:
   -o, --output <OUTPUT>              Carpeta raíz de salida. Se crea @cuenta/AAAA-MM-DD_id/ por
-                                     video [default: output/tiktok]
-      --max-frames <MAX_FRAMES>      Máximo de cuadros clave por video [default: 12]
+                                     video [env: TRANSCRIPTEX_TIKTOK_OUTPUT=] [default:
+                                     output/tiktok]
+      --max-frames <MAX_FRAMES>      Máximo de cuadros clave por video [env:
+                                     TRANSCRIPTEX_MAX_FRAMES=] [default: 12]
       --sample-fps <SAMPLE_FPS>      Muestras por segundo para buscar cuadros [default: 2]
       --top <TOP>                    Perfiles: cuántos videos más vistos analizar [default: 5]
       --scan <SCAN>                  Perfiles: cuántos videos recientes revisar para elegir los más
@@ -92,11 +178,13 @@ Options:
       --no-frames                    Omitir cuadros clave y OCR
       --no-transcribe                Omitir la transcripción
       --keep-video                   Guardar el video descargado en la carpeta
-      --language <LANGUAGE>          Idioma del audio (vacío = autodetectar) [default: es]
-      --model <MODEL>                Modelo Whisper [default: large-v3-turbo]
-      --device <DEVICE>              Dispositivo de inferencia [default: auto] [possible values:
-                                     auto, cuda, cpu]
-      --beam-size <BEAM_SIZE>        Beam search [default: 1]
+      --language <LANGUAGE>          Idioma del audio (vacío = autodetectar) [env:
+                                     TRANSCRIPTEX_LANGUAGE=] [default: es]
+      --model <MODEL>                Modelo Whisper [env: TRANSCRIPTEX_MODEL=] [default:
+                                     large-v3-turbo]
+      --device <DEVICE>              Dispositivo de inferencia [env: TRANSCRIPTEX_DEVICE=] [default:
+                                     auto] [possible values: auto, cuda, cpu]
+      --beam-size <BEAM_SIZE>        Beam search [env: TRANSCRIPTEX_BEAM_SIZE=] [default: 1]
       --verbose                      Salida detallada
       --quiet                        Suppress the human-readable summary printed at the end.
                                      Diagnostics go to stderr with --json; stdout contains only the
@@ -134,23 +222,27 @@ Arguments:
 
 Options:
   -o, --output <OUTPUT>                Output directory. Default: same folder as a local input file,
-                                       or the current directory for a URL [default: ""]
+                                       or the current directory for a URL [env:
+                                       TRANSCRIPTEX_TRANSCRIBE_OUTPUT=] [default: ""]
       --format <FORMAT>                Output format: txt = clean plain text; srt / vtt = subtitles;
                                        json = segment data [default: txt] [possible values: txt,
                                        srt, vtt, json]
       --model <MODEL>                  Whisper model: tiny, base, small, medium, large-v2, large-v3,
-                                       large-v3-turbo (or *-q5_0 variants, or a .bin path) [default:
-                                       large-v3-turbo]
+                                       large-v3-turbo (or *-q5_0 variants, or a .bin path) [env:
+                                       TRANSCRIPTEX_MODEL=] [default: large-v3-turbo]
       --device <DEVICE>                Inference device (auto uses the compiled GPU backend if
-                                       available) [default: auto] [possible values: auto, cuda, cpu]
+                                       available) [env: TRANSCRIPTEX_DEVICE=] [default: auto]
+                                       [possible values: auto, cuda, cpu]
       --compute-type <COMPUTE_TYPE>    Accepted for compatibility (whisper.cpp picks the precision
                                        from the model file) [default: auto]
-      --language <LANGUAGE>            Language code, e.g. 'es' or 'en' (default: auto-detect)
-                                       [default: ""]
-      --beam-size <BEAM_SIZE>          Beam search size (default: 1) [default: 1]
+      --language <LANGUAGE>            Language code, e.g. 'es' or 'en' (default: auto-detect) [env:
+                                       TRANSCRIPTEX_LANGUAGE=] [default: ""]
+      --beam-size <BEAM_SIZE>          Beam search size (default: 1) [env: TRANSCRIPTEX_BEAM_SIZE=]
+                                       [default: 1]
       --verbose                        Enable verbose output
       --cookies <COOKIES>              Path to a cookies.txt file (Netscape format). Default: stored
-                                       cookies from 'transcriptex cookies' [default: ""]
+                                       cookies from 'transcriptex cookies' [env:
+                                       TRANSCRIPTEX_COOKIES=] [default: ""]
       --source <SOURCE>                URL source: auto prefers existing subtitles, subtitles never
                                        runs ASR, asr forces recognition [default: auto] [possible
                                        values: auto, subtitles, asr]
@@ -203,6 +295,7 @@ Options:
   -o, --output <OUTPUT>
           Output root directory; the channel folder is created inside it (default: ./output)
           
+          [env: TRANSCRIPTEX_RUN_OUTPUT=]
           [default: output]
 
       --lang-priority <LANG_PRIORITY>
@@ -244,6 +337,7 @@ Options:
           members-only, age-restricted, or private videos. If not provided, transcriptex will use
           stored cookies from 'transcriptex cookies'. Empty = no cookies.
           
+          [env: TRANSCRIPTEX_COOKIES=]
           [default: ""]
 
       --quiet
@@ -288,6 +382,7 @@ Options:
   -o, --output <OUTPUT>
           Output root directory for URL mode (default: ./output)
           
+          [env: TRANSCRIPTEX_RUN_OUTPUT=]
           [default: output]
 
       --cookies <COOKIES>
@@ -295,6 +390,7 @@ Options:
           members-only, age-restricted, or private videos. If not provided, transcriptex will use
           stored cookies from 'transcriptex cookies'. Empty = no cookies.
           
+          [env: TRANSCRIPTEX_COOKIES=]
           [default: ""]
 
       --no-interactive
@@ -502,13 +598,15 @@ Options:
           large-v3-turbo (default: large-v3-turbo). Larger = better quality, slower. Quantized
           whisper.cpp variants (e.g. large-v3-turbo-q5_0) or a path to a ggml .bin also work
           
+          [env: TRANSCRIPTEX_MODEL=]
           [default: large-v3-turbo]
 
       --device <DEVICE>
           Inference device (default: cuda). Falls back to cpu if no GPU backend is available
           
+          [env: TRANSCRIPTEX_DEVICE=]
           [default: cuda]
-          [possible values: cuda, cpu]
+          [possible values: auto, cuda, cpu]
 
       --compute-type <COMPUTE_TYPE>
           Model quantization (default: float16). Accepted for compatibility; whisper.cpp picks the
@@ -520,12 +618,14 @@ Options:
       --language <LANGUAGE>
           Language code for transcription (default: es). Use '' for auto-detect
           
+          [env: TRANSCRIPTEX_LANGUAGE=]
           [default: es]
 
       --beam-size <BEAM_SIZE>
           Beam search size. 1 (default) is fastest and works great with large-v3-turbo; raise to 5
           only if you need max quality
           
+          [env: TRANSCRIPTEX_BEAM_SIZE=]
           [default: 1]
 
       --batch-size <BATCH_SIZE>
@@ -581,6 +681,7 @@ Options:
           members-only, age-restricted, or private videos. If not provided, transcriptex will use
           stored cookies from 'transcriptex cookies'. Empty = no cookies.
           
+          [env: TRANSCRIPTEX_COOKIES=]
           [default: ""]
 
       --quiet
@@ -623,16 +724,18 @@ Usage: transcriptex realtime [OPTIONS]
 
 Options:
       --model <MODEL>
-          Whisper model name (default: large-v3-turbo) [default: large-v3-turbo]
+          Whisper model name (default: large-v3-turbo) [env: TRANSCRIPTEX_MODEL=] [default:
+          large-v3-turbo]
       --device <DEVICE>
-          Inference device (default: auto — GPU backend when compiled in) [default: auto] [possible
-          values: auto, cuda, cpu]
+          Inference device (default: auto — GPU backend when compiled in) [env:
+          TRANSCRIPTEX_DEVICE=] [default: auto] [possible values: auto, cuda, cpu]
       --compute-type <COMPUTE_TYPE>
           Accepted for compatibility; whisper.cpp picks its own precision [default: auto]
       --language <LANGUAGE>
-          Language code (default: auto-detect) [default: ""]
+          Language code (default: auto-detect) [env: TRANSCRIPTEX_LANGUAGE=] [default: ""]
       --beam-size <BEAM_SIZE>
-          Beam search size (default: 1 — fastest for live use) [default: 1]
+          Beam search size (default: 1 — fastest for live use) [env: TRANSCRIPTEX_BEAM_SIZE=]
+          [default: 1]
       --chunk-duration <CHUNK_DURATION>
           Partial-preview interval (default: 3.0 s) [default: 3]
       --process <PROCESS>
@@ -718,6 +821,38 @@ Examples:
 Exit codes:
   0  cookies configured successfully
   1  fatal error (no browsers found, extraction failed)
+```
+
+## transcriptex config
+
+```text
+Show or edit persistent defaults (config.toml): language, model, device, output folders…
+
+Usage: transcriptex config [OPTIONS] [ACTION] [KEY] [VALUE]
+
+Arguments:
+  [ACTION]  Acción: show, keys, path, init, get, set, unset [default: show] [possible values: show,
+            keys, path, init, get, set, unset]
+  [KEY]     Clave (para get/set/unset)
+  [VALUE]   Valor (para set)
+
+Options:
+      --json  Imprimir como JSON
+  -h, --help  Print help
+
+Examples:
+  transcriptex config init                       # crea config.toml con plantilla comentada
+  transcriptex config set language es
+  transcriptex config set video_output ~/Videos/transcriptex
+  transcriptex config show --json                # valores efectivos y de dónde salen
+  transcriptex config keys
+  transcriptex config path
+
+Precedencia: flag de la CLI > variable TRANSCRIPTEX_<CLAVE> > config.toml > valor por defecto.
+
+Exit codes:
+  0  OK
+  1  clave inválida o error de escritura
 ```
 
 ## transcriptex doctor

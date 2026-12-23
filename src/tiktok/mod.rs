@@ -42,10 +42,10 @@ pub struct TiktokArgs {
     #[arg(required = true)]
     pub inputs: Vec<String>,
     /// Carpeta raíz de salida. Se crea @cuenta/AAAA-MM-DD_id/ por video.
-    #[arg(short, long, default_value = "output/tiktok")]
+    #[arg(short, long, default_value = "output/tiktok", env = "TRANSCRIPTEX_TIKTOK_OUTPUT")]
     pub output: String,
     /// Máximo de cuadros clave por video.
-    #[arg(long, default_value_t = 12)]
+    #[arg(long, default_value_t = 12, env = "TRANSCRIPTEX_MAX_FRAMES")]
     pub max_frames: usize,
     /// Muestras por segundo para buscar cuadros.
     #[arg(long, default_value_t = 2.0)]
@@ -75,16 +75,16 @@ pub struct TiktokArgs {
     #[arg(long)]
     pub keep_video: bool,
     /// Idioma del audio (vacío = autodetectar).
-    #[arg(long, default_value = "es")]
+    #[arg(long, default_value = "es", env = "TRANSCRIPTEX_LANGUAGE")]
     pub language: String,
     /// Modelo Whisper.
-    #[arg(long, default_value = "large-v3-turbo")]
+    #[arg(long, default_value = "large-v3-turbo", env = "TRANSCRIPTEX_MODEL")]
     pub model: String,
     /// Dispositivo de inferencia.
-    #[arg(long, default_value = "auto", value_parser = ["auto", "cuda", "cpu"])]
+    #[arg(long, default_value = "auto", value_parser = ["auto", "cuda", "cpu"], env = "TRANSCRIPTEX_DEVICE")]
     pub device: String,
     /// Beam search.
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = 1, env = "TRANSCRIPTEX_BEAM_SIZE")]
     pub beam_size: usize,
     /// Salida detallada.
     #[arg(long)]

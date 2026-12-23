@@ -41,9 +41,9 @@ pub struct ScanArgs {
     /// YouTube channel URL or local path to a channel folder.
     pub channel_url_or_dir: String,
     /// Output root directory for URL mode (default: ./output).
-    #[arg(short = 'o', long, default_value = "output")]
+    #[arg(short = 'o', long, default_value = "output", env = "TRANSCRIPTEX_RUN_OUTPUT")]
     pub output: String,
-    #[arg(long, default_value = "", help = COOKIES_HELP)]
+    #[arg(long, default_value = "", help = COOKIES_HELP, env = "TRANSCRIPTEX_COOKIES")]
     pub cookies: String,
     /// Print the summary and exit (no terminal menu). Use in CI / non-TTY environments.
     #[arg(long)]

@@ -1,10 +1,10 @@
 [package]
 name = "transcriptex"
-version = "1.0.1"
+version = "1.1.0"
 edition = "2021"
 rust-version = "1.85"
 description = "Transcripción local (Whisper), exportación de canales de YouTube, captura en vivo y análisis completo de TikTok en un solo binario."
-license = "MIT"
+publish = false
 repository = "https://github.com/marcksdbgg/transcriptex"
 readme = "README.md"
 default-run = "transcriptex"
@@ -24,7 +24,7 @@ openblas = ["whisper-rs/openblas"]
 
 [dependencies]
 anyhow = "1"
-clap = { version = "4.5", features = ["derive", "wrap_help"] }
+clap = { version = "4.5", features = ["derive", "wrap_help", "env"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 csv = "1.3"

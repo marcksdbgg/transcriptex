@@ -1,5 +1,5 @@
 interface:
   display_name: "Transcriptex"
-  short_description: "Transcribe medios, YouTube, TikTok y llamadas"
+  short_description: "Transcribe y analiza videos, links y llamadas"
   icon_small: "./assets/icon-small.png"
   icon_large: "./assets/icon-large.png"

@@ -30,6 +30,8 @@ Un solo crate binario (`src/`). Subcomandos despachados desde `main.rs`:
 | `audit` / `search` / `scan` | `cmd_audit.rs`, `cmd_search.rs`, `cmd_scan.rs` | Índice frente a disco, búsqueda y conciliación |
 | `cookies` | `cmd_cookies.rs` | Exporta cookies con `yt-dlp --cookies-from-browser` (solo si se pide) |
 | `tiktok` | `tiktok/` | Metadatos de la página, comentarios en árbol, cuadros con OCR (ocrs), transcripción, RESUMEN.md |
+| `video` | `cmd_video.rs` | Cualquier link compatible con yt-dlp (YouTube, Shorts, playlists…): metadatos, subtítulos o ASR, cuadros + OCR, comentarios vía yt-dlp; reutiliza `tiktok::keyframes` y `tiktok::analysis` |
+| `config` | `config.rs` | `config.toml` → variables `TRANSCRIPTEX_*` al iniciar; las opciones con `env = …` las leen |
 | `doctor` / `setup` | `cmd_doctor.rs` | Diagnóstico y descargas anticipadas |
 
 Módulos compartidos:
@@ -46,13 +48,16 @@ La implementación Python 0.1 (`transcriptex/`, `tests/`, `pyproject.toml`) se c
 - `_meta/video_index.csv` es el índice central (columnas fijas, CRLF, sin BOM); todos los pipelines lo leen y escriben de forma atómica.
 - Todo texto para humanos pasa por `out!` o `eprintln!`; nunca uses `println!` directo en un comando (con `--json`, stdout lleva un único documento JSON).
 - Los errores de argumentos usan `report::value_error` para que `error_type` sea estable.
-- Sin argumentos de subcomando: un link de TikTok va a `tiktok` y cualquier otra cosa a `run`.
+- Sin subcomando (`main::route`): TikTok → `tiktok`; canal de YouTube → `run`; otro link http(s) → `video`; archivo existente → `transcribe`; resto → `run`.
+- Configuración: flag > variable `TRANSCRIPTEX_*` > `config.toml` > defecto. Al agregar una opción configurable, declara `env = "TRANSCRIPTEX_X"` en clap, regístrala en `config::KEYS` y documéntala en `docs/configuracion.md`.
+- Documentación: cada comando tiene su guía en `docs/`. Si cambian las opciones, regenera `docs/cli.md` con `scripts/gen-cli-docs.sh` y actualiza la guía y las skills de `integrations/`.
 
 ## Automation and live invariants
 
 - Los comandos de reporte mantienen stdout como un solo documento JSON con `--json`; los diagnósticos van a stderr, también desde módulos anidados y caminos de error.
 - `transcribe --format json` escribe los segmentos, mientras que `--json` imprime un reporte. Con varios inputs se reutiliza un AsrEngine perezoso y se devuelve `report.results`.
 - En URLs, `--source auto` prefiere los subtítulos; `subtitles` nunca debe invocar ASR.
+- Los subtítulos con tiempo pasan por `subtitles::dedupe_rolling`, porque los automáticos de YouTube repiten la línea anterior en cada cue.
 - Audio: los contenedores con AAC (MP4/M4A/MOV/WebM/MKV) se decodifican con ffmpeg, porque Symphonia no soporta HE-AAC y produciría basura sin avisar. Symphonia solo para WAV/MP3/FLAC/OGG.
 - whisper-rs: `set_vad_model_path` va antes de `enable_vad` (si no, hace panic).
 - TikTok: sin navegador, sin login y sin cookies del usuario. Los comentarios se obtienen con varias pasadas de paginación unidas por `cid`, y nunca se esquiva el WAF de la página de perfil.

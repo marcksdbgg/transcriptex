@@ -225,7 +225,36 @@ pub fn parse_subtitle_segments(data: &[u8], ext_hint: &str) -> Result<Vec<TimedS
     if out.is_empty() {
         bail!(crate::report::CliError { kind: "ValueError", message: "No usable timed subtitle cues found".into() });
     }
-    Ok(out)
+    Ok(dedupe_rolling(out))
+}
+
+/// Subtítulos automáticos "rodantes" (YouTube): cada cue repite la línea anterior y agrega
+/// una nueva, con cues de 10 ms intermedios. Se conserva solo el texto nuevo de cada cue.
+pub fn dedupe_rolling(segments: Vec<TimedSegment>) -> Vec<TimedSegment> {
+    let mut out: Vec<TimedSegment> = Vec::new();
+    for seg in segments {
+        let Some(last) = out.last_mut() else {
+            out.push(seg);
+            continue;
+        };
+        if seg.text == last.text || last.text.ends_with(&seg.text) {
+            last.end = last.end.max(seg.end);
+            continue;
+        }
+        if let Some(rest) = seg.text.strip_prefix(last.text.as_str()) {
+            let rest = rest.trim();
+            if rest.is_empty() {
+                last.end = last.end.max(seg.end);
+                continue;
+            }
+            // El texto nuevo empieza donde termina el anterior.
+            let start = seg.start.max(last.end.min(seg.end));
+            out.push(TimedSegment { start, end: seg.end.max(start + 0.01), text: rest.to_string() });
+            continue;
+        }
+        out.push(seg);
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -342,6 +371,11 @@ mod tests {
         assert_eq!(parse_subtitle_segments(b"<transcript><text start=\"1\" dur=\"2\">Hola mundo</text></transcript>", "").unwrap(), expected);
         assert!(parse_subtitle_segments(b"WEBVTT\n\n", "vtt").is_err());
         assert_eq!(parse_seconds("1:02:03.5"), 3723.5);
+        // YouTube auto: cues rodantes con repetición de la línea anterior.
+        let rolling = b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHola amigos\n\n00:00:02.000 --> 00:00:02.010\nHola amigos\n\n00:00:02.010 --> 00:00:04.000\nHola amigos\nhoy cocinamos\n\n00:00:04.000 --> 00:00:04.010\nhoy cocinamos\n\n00:00:04.010 --> 00:00:06.000\nhoy cocinamos\nceviche\n";
+        let segs = parse_subtitle_segments(rolling, "vtt").unwrap();
+        let texts: Vec<&str> = segs.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(texts, vec!["Hola amigos", "hoy cocinamos", "ceviche"]);
         assert_eq!(parse_seconds("02.5"), 2.5);
     }
 

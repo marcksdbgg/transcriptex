@@ -9,14 +9,14 @@ No usas navegador, no inicias sesión en nada y no usas cookies de nadie.
 
 ## Pasos
 
-1. Ubica el binario: `command -v transcriptex`. Comprueba que es la versión 1.x con `transcriptex --version`.
+1. Ubica el binario: `command -v transcriptex`. Comprueba que es la versión 1.1 o posterior con `transcriptex --version`.
    Si no está, indica cómo instalarlo
    (`curl -fsSL https://github.com/marcksdbgg/transcriptex/releases/latest/download/install.sh | sh`)
    y detente.
 2. Ejecuta, con todos los links en una sola llamada para reutilizar el modelo:
 
    ```bash
-   transcriptex tiktok "LINK1" "LINK2" -o "${TRANSCRIPTEX_TIKTOK_DIR:-$HOME/transcriptex/tiktok}" --json
+   transcriptex tiktok "LINK1" "LINK2" -o "${TRANSCRIPTEX_TIKTOK_OUTPUT:-$HOME/transcriptex/tiktok}" --json
    ```
 
    - Perfil (`https://www.tiktok.com/@cuenta`): agrega `--top N --scan M` si el usuario pide otra cantidad (por defecto, los 5 más vistos de los 30 últimos).
@@ -41,6 +41,8 @@ No usas navegador, no inicias sesión en nada y no usas cookies de nadie.
 6. Con varios videos o un perfil, cierra con una comparación breve (tabla) y menciona `indice.md`.
 
 ## Reglas
+
+- Si el link no es de TikTok (YouTube, Instagram…), usa `transcriptex video` como el agente `media-analyst`.
 
 - No inventes datos: si un campo falta (por ejemplo, el enlace de la bio, que TikTok no expone sin navegador), dilo.
 - Los comentarios ocultos o borrados no se pueden obtener. Si `comments_fetched` es menor que el total, explícalo.
