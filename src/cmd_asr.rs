@@ -48,19 +48,19 @@ pub struct AsrArgs {
     /// Path to channel output folder (e.g. output/My Channel). Must contain _meta/video_index.csv.
     pub channel_dir: String,
     /// Whisper model name. Available: tiny, base, small, medium, large-v2, large-v3, large-v3-turbo (default: large-v3-turbo). Larger = better quality, slower. Quantized whisper.cpp variants (e.g. large-v3-turbo-q5_0) or a path to a ggml .bin also work.
-    #[arg(long, default_value = "large-v3-turbo")]
+    #[arg(long, default_value = "large-v3-turbo", env = "TRANSCRIPTEX_MODEL")]
     pub model: String,
     /// Inference device (default: cuda). Falls back to cpu if no GPU backend is available.
-    #[arg(long, default_value = "cuda", value_parser = ["cuda", "cpu"])]
+    #[arg(long, default_value = "cuda", value_parser = ["auto", "cuda", "cpu"], env = "TRANSCRIPTEX_DEVICE")]
     pub device: String,
     /// Model quantization (default: float16). Accepted for compatibility; whisper.cpp picks the precision from the model file (use a -q5_0/-q8_0 model to save memory).
     #[arg(long, default_value = "float16", value_parser = ["float16", "int8_float16", "int8", "float32"])]
     pub compute_type: String,
     /// Language code for transcription (default: es). Use '' for auto-detect.
-    #[arg(long, default_value = "es")]
+    #[arg(long, default_value = "es", env = "TRANSCRIPTEX_LANGUAGE")]
     pub language: String,
     /// Beam search size. 1 (default) is fastest and works great with large-v3-turbo; raise to 5 only if you need max quality.
-    #[arg(long, default_value_t = 1, allow_negative_numbers = true)]
+    #[arg(long, default_value_t = 1, allow_negative_numbers = true, env = "TRANSCRIPTEX_BEAM_SIZE")]
     pub beam_size: i64,
     /// Batched-inference chunk size (default: 16). Accepted for compatibility; whisper.cpp transcribes sequentially.
     #[arg(long, default_value_t = 16, allow_negative_numbers = true)]
@@ -92,7 +92,7 @@ pub struct AsrArgs {
     /// Enable verbose yt-dlp output during audio download.
     #[arg(long)]
     pub verbose: bool,
-    #[arg(long, default_value = "", help = COOKIES_HELP)]
+    #[arg(long, default_value = "", help = COOKIES_HELP, env = "TRANSCRIPTEX_COOKIES")]
     pub cookies: String,
     #[command(flatten)]
     pub report: ReportFlags,
@@ -156,7 +156,7 @@ pub fn execute(args: &AsrArgs) -> Result<Outcome> {
     let config = AsrConfig {
         channel_dir: PathBuf::from(&args.channel_dir),
         model: args.model.clone(),
-        device: args.device.clone(),
+        device: if args.device == "auto" { "cuda".into() } else { args.device.clone() },
         compute_type: args.compute_type.clone(),
         language: args.language.clone(),
         beam_size: args.beam_size.max(1) as usize,

@@ -43,19 +43,19 @@ Exit codes:
 #[command(about = "Live system/microphone transcription on Linux, Windows or macOS.", after_help = EPILOG)]
 pub struct RealtimeArgs {
     /// Whisper model name (default: large-v3-turbo).
-    #[arg(long, default_value = "large-v3-turbo")]
+    #[arg(long, default_value = "large-v3-turbo", env = "TRANSCRIPTEX_MODEL")]
     pub model: String,
     /// Inference device (default: auto — GPU backend when compiled in).
-    #[arg(long, default_value = "auto", value_parser = ["auto", "cuda", "cpu"])]
+    #[arg(long, default_value = "auto", value_parser = ["auto", "cuda", "cpu"], env = "TRANSCRIPTEX_DEVICE")]
     pub device: String,
     /// Accepted for compatibility; whisper.cpp picks its own precision.
     #[arg(long, default_value = "auto")]
     pub compute_type: String,
     /// Language code (default: auto-detect).
-    #[arg(long, default_value = "")]
+    #[arg(long, default_value = "", env = "TRANSCRIPTEX_LANGUAGE")]
     pub language: String,
     /// Beam search size (default: 1 — fastest for live use).
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = 1, env = "TRANSCRIPTEX_BEAM_SIZE")]
     pub beam_size: i64,
     /// Partial-preview interval (default: 3.0 s).
     #[arg(long, default_value_t = 3.0)]

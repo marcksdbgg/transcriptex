@@ -35,7 +35,7 @@ pub struct RunArgs {
     /// YouTube channel URL. Accepts @handle (https://www.youtube.com/@mkbhd), /channel/UCxxxxx, or /c/Name or /user/Name forms.
     pub channel_url: String,
     /// Output root directory; the channel folder is created inside it (default: ./output).
-    #[arg(short = 'o', long, default_value = "output")]
+    #[arg(short = 'o', long, default_value = "output", env = "TRANSCRIPTEX_RUN_OUTPUT")]
     pub output: String,
     /// Comma-separated ISO 639-1 language preference in priority order (default: es,en). Examples: 'en', 'es,en,fr', 'pt-BR,en'. Manual tracks are tried first, then auto-generated.
     #[arg(long, default_value = "es,en")]
@@ -58,7 +58,7 @@ pub struct RunArgs {
     /// Enable yt-dlp verbose output (very chatty).
     #[arg(long)]
     pub verbose: bool,
-    #[arg(long, default_value = "", help = COOKIES_HELP)]
+    #[arg(long, default_value = "", help = COOKIES_HELP, env = "TRANSCRIPTEX_COOKIES")]
     pub cookies: String,
     #[command(flatten)]
     pub report: ReportFlags,

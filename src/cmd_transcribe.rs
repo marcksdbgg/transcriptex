@@ -35,31 +35,31 @@ pub struct TranscribeArgs {
     #[arg(required = true)]
     pub input_path: Vec<String>,
     /// Output directory. Default: same folder as a local input file, or the current directory for a URL.
-    #[arg(short, long, default_value = "")]
+    #[arg(short, long, default_value = "", env = "TRANSCRIPTEX_TRANSCRIBE_OUTPUT")]
     pub output: String,
     /// Output format: txt = clean plain text; srt / vtt = subtitles; json = segment data.
     #[arg(long, default_value = "txt", value_parser = ["txt", "srt", "vtt", "json"])]
     pub format: String,
     /// Whisper model: tiny, base, small, medium, large-v2, large-v3, large-v3-turbo (or *-q5_0 variants, or a .bin path).
-    #[arg(long, default_value = "large-v3-turbo")]
+    #[arg(long, default_value = "large-v3-turbo", env = "TRANSCRIPTEX_MODEL")]
     pub model: String,
     /// Inference device (auto uses the compiled GPU backend if available).
-    #[arg(long, default_value = "auto", value_parser = ["auto", "cuda", "cpu"])]
+    #[arg(long, default_value = "auto", value_parser = ["auto", "cuda", "cpu"], env = "TRANSCRIPTEX_DEVICE")]
     pub device: String,
     /// Accepted for compatibility (whisper.cpp picks the precision from the model file).
     #[arg(long, default_value = "auto")]
     pub compute_type: String,
     /// Language code, e.g. 'es' or 'en' (default: auto-detect).
-    #[arg(long, default_value = "")]
+    #[arg(long, default_value = "", env = "TRANSCRIPTEX_LANGUAGE")]
     pub language: String,
     /// Beam search size (default: 1).
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = 1, env = "TRANSCRIPTEX_BEAM_SIZE")]
     pub beam_size: i64,
     /// Enable verbose output.
     #[arg(long)]
     pub verbose: bool,
     /// Path to a cookies.txt file (Netscape format). Default: stored cookies from 'transcriptex cookies'.
-    #[arg(long, default_value = "")]
+    #[arg(long, default_value = "", env = "TRANSCRIPTEX_COOKIES")]
     pub cookies: String,
     /// URL source: auto prefers existing subtitles, subtitles never runs ASR, asr forces recognition.
     #[arg(long, default_value = "auto", value_parser = ["auto", "subtitles", "asr"])]

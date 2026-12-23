@@ -92,9 +92,6 @@ impl AsrEngine {
         }
     }
 
-    pub fn is_loaded(&self) -> bool {
-        self.ctx.is_some()
-    }
 
     pub fn load(&mut self) -> Result<()> {
         if self.ctx.is_some() {

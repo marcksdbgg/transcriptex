@@ -222,10 +222,6 @@ pub fn ffmpeg(quiet: bool) -> Result<PathBuf> {
     locate_ff("ffmpeg", "TRANSCRIPTEX_FFMPEG", quiet)
 }
 
-pub fn ffprobe(quiet: bool) -> Result<PathBuf> {
-    locate_ff("ffprobe", "TRANSCRIPTEX_FFPROBE", quiet)
-}
-
 fn locate_ff(name: &str, var: &str, quiet: bool) -> Result<PathBuf> {
     if let Ok(path) = std::env::var(var) {
         return Ok(PathBuf::from(path));
